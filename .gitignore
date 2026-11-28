@@ -89,3 +89,6 @@ secrets/
 
 # Claude / herramientas locales
 .claude/settings.local.json
+
+# Instaladores generados
+/dist/

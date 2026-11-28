@@ -74,7 +74,11 @@ class _ReadingStage3DState extends ConsumerState<ReadingStage3D> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
         final double w = c.maxWidth;
-        final double coverW = widget.compact ? (w * 0.42).clamp(130, 190) : (w * 0.2).clamp(150, 230);
+        final double screenH = MediaQuery.sizeOf(context).height;
+        final double byWidth = widget.compact ? (w * 0.42).clamp(130, 190) : (w * 0.2).clamp(150, 230);
+        // En horizontal la portada se limita por la altura para que la
+        // información y el botón "Continuar" queden a la vista.
+        final double coverW = screenH < 560 ? (screenH * 0.5 / BookCover.aspect).clamp(96, byWidth) : byWidth;
         final double fraction = ((coverW + 36) / w).clamp(0.2, 0.75);
         final PageController ctrl = _controllerFor(fraction);
         final BookEntity focused = widget.books[_index.clamp(0, widget.books.length - 1)];

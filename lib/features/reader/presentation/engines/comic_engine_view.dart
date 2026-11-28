@@ -184,6 +184,24 @@ class _ComicEngineViewState extends State<ComicEngineView> implements ReaderEngi
             _emit();
           },
           itemBuilder: (BuildContext context, int i) {
+            final Size view = MediaQuery.sizeOf(context);
+            if (view.width > view.height) {
+              // Horizontal: la viñeta ocupa todo el ancho y se recorre en
+              // vertical, en lugar de quedar como una miniatura centrada.
+              final ColorFilter? f = _c.palette.documentFilter;
+              final Widget wide = Image(
+                image: _provider(i),
+                width: view.width,
+                fit: BoxFit.fitWidth,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (BuildContext context, Object e, StackTrace? s) =>
+                    const Center(child: Icon(Icons.broken_image_outlined, size: 48)),
+              );
+              return SingleChildScrollView(
+                child: f == null || _c.palette.isDark ? wide : ColorFiltered(colorFilter: f, child: wide),
+              );
+            }
             final Widget image = Image(
               image: _provider(i),
               fit: BoxFit.contain,

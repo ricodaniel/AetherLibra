@@ -63,10 +63,14 @@ class _ThumbnailScrubberState extends State<ThumbnailScrubber> {
       return const SizedBox.shrink();
     }
     final double value = _dragValue ?? widget.current.toDouble();
+    // En teléfonos girados la altura es escasa: sólo el deslizador, para que
+    // el HUD no tape el texto.
+    final bool showStrip = MediaQuery.sizeOf(context).height >= 520;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        SizedBox(
+        if (showStrip)
+          SizedBox(
           height: _thumbW * 1.42 + 18,
           child: ListView.builder(
             controller: _scroll,

@@ -204,6 +204,24 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
 
   // ------------------------------------------------------------ Render
 
+  bool? _wasLandscape;
+
+  /// Al girar, el texto se reflowa y el desplazamiento en píxeles deja de
+  /// apuntar al mismo párrafo: se conserva la fracción leída y se re-aplica.
+  void _handleOrientation(bool landscape) {
+    final bool? was = _wasLandscape;
+    _wasLandscape = landscape;
+    if (was == null || was == landscape || !_positioned) {
+      return;
+    }
+    if (_scroll.hasClients && _scroll.position.hasContentDimensions) {
+      final double max = _scroll.position.maxScrollExtent;
+      _pendingFraction = max <= 0 ? 0 : (_scroll.offset / max).clamp(0.0, 1.0);
+    }
+    _positioned = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _applyPending());
+  }
+
   String get _serif => Platform.isWindows ? 'Georgia' : 'serif';
   String get _mono => Platform.isWindows ? 'Consolas' : 'monospace';
 
@@ -214,7 +232,15 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
     final List<AnnotationEntity> marks = _c.annotations
         .where((AnnotationEntity a) => a.pageNumber == _section && a.kind != AnnotationKind.bookmark && a.selectedText.isNotEmpty)
         .toList();
-    final double base = 18 * _fontScale;
+    final Size view = MediaQuery.sizeOf(context);
+    final bool landscape = view.width > view.height;
+    // Teléfono girado: la línea de 720 px quedaba como una columna estrecha
+    // y lejana. Se agranda la letra y se aprovecha el ancho disponible.
+    final bool phoneLandscape = landscape && view.shortestSide < 600;
+    _handleOrientation(landscape);
+    final double base = 18 * _fontScale * (phoneLandscape ? 1.22 : 1);
+    final double columnWidth = phoneLandscape ? view.width : 720;
+    final EdgeInsets safe = MediaQuery.paddingOf(context);
     final TextStyle body = TextStyle(
       fontFamily: _serif,
       fontSize: base,
@@ -222,7 +248,7 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
       color: pal.foreground,
       letterSpacing: 0.1,
     );
-    final double maxImageH = MediaQuery.sizeOf(context).height * 0.7;
+    final double maxImageH = view.height * (phoneLandscape ? 0.9 : 0.7);
 
     return ColoredBox(
       color: pal.background,
@@ -277,10 +303,15 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
               controller: _scroll,
               child: SingleChildScrollView(
                 controller: _scroll,
-                padding: EdgeInsets.fromLTRB(28, MediaQuery.paddingOf(context).top + 36, 28, 120),
+                padding: EdgeInsets.fromLTRB(
+                  (phoneLandscape ? 20 : 28) + safe.left,
+                  safe.top + (phoneLandscape ? 16 : 36),
+                  (phoneLandscape ? 20 : 28) + safe.right,
+                  120,
+                ),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
+                    constraints: BoxConstraints(maxWidth: columnWidth),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[

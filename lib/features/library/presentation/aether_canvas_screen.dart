@@ -92,7 +92,9 @@ class _AetherCanvasScreenState extends ConsumerState<AetherCanvasScreen> {
     final ImportProgressState importing = ref.watch(importProgressProvider);
     Widget body = LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
-        final bool wide = c.maxWidth > AetherMetrics.splitViewBreakpoint;
+        // Un teléfono girado supera los 900 px de ancho pero no tiene alto
+        // para el Split-View: sólo se activa con espacio real en ambos ejes.
+        final bool wide = c.maxWidth > AetherMetrics.splitViewBreakpoint && c.maxHeight > 560;
         final Widget sections = IndexedStack(
           index: section.index,
           children: <Widget>[

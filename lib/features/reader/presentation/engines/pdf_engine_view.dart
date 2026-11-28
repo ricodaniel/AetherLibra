@@ -30,6 +30,8 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
   int _pageCount = 0;
   final Map<int, PdfPageText> _texts = <int, PdfPageText>{};
   final Set<int> _loadingTexts = <int>{};
+  ReadingPosition? _lastPos;
+  bool? _wasLandscape;
 
   ReaderEngineConfig get _c => widget.config;
 
@@ -60,12 +62,16 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
   Future<void> _onReady(PdfDocument doc, PdfViewerController controller) async {
     _doc = doc;
     _pageCount = doc.pages.length;
-    if (_c.restoreExact) {
-      try {
+    try {
+      if (_c.restoreExact) {
         await _restore();
-      } on Object catch (e, st) {
-        GlobalErrorHandler.instance.record(e, st);
+      } else if (_isLandscape) {
+        // En horizontal, "página completa" deja el texto diminuto: se ajusta
+        // al ancho para que la lectura sea cómoda desde el primer frame.
+        await _fitWidth(page: _c.initial.page, fraction: 0);
       }
+    } on Object catch (e, st) {
+      GlobalErrorHandler.instance.record(e, st);
     }
     if (mounted) {
       setState(() => _ready = true);
@@ -73,14 +79,62 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
     }
   }
 
-  Future<void> _restore() async {
-    final int page = (_c.initial.page + 1).clamp(1, _pageCount);
-    final Rect layout = _ctrl.layout.pageLayouts[page - 1];
-    final double zoom = _c.initial.zoomLevel.clamp(_ctrl.minScale, _ctrl.maxScale);
-    final double y = layout.top + _c.initial.scrollOffsetY.clamp(0, 1) * layout.height;
+  bool get _isLandscape {
+    try {
+      final Size s = _ctrl.viewSize;
+      return s.width > s.height;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Zoom que hace que la página ocupe el ancho útil de la vista.
+  double _fitWidthZoom(int page) {
+    final Rect layout = _ctrl.layout.pageLayouts[page.clamp(0, _pageCount - 1)];
+    return ((_ctrl.viewSize.width * 0.985) / layout.width).clamp(_ctrl.minScale, _ctrl.maxScale);
+  }
+
+  Future<void> _goTo({required int page, required double fraction, required double zoom}) async {
+    final int p = page.clamp(0, _pageCount - 1);
+    final Rect layout = _ctrl.layout.pageLayouts[p];
+    final double y = layout.top + fraction.clamp(0, 1) * layout.height;
     final double visibleW = _ctrl.viewSize.width / zoom;
     final double x = math.max(0, layout.center.dx - visibleW / 2);
     await _ctrl.goToPosition(documentOffset: Offset(x, y), zoom: zoom);
+  }
+
+  Future<void> _fitWidth({required int page, required double fraction}) =>
+      _goTo(page: page, fraction: fraction, zoom: _fitWidthZoom(page));
+
+  Future<void> _restore() async {
+    final int page = _c.initial.page.clamp(0, _pageCount - 1);
+    double zoom = _c.initial.zoomLevel.clamp(_ctrl.minScale, _ctrl.maxScale);
+    // Un zoom guardado en vertical se ve "lejano" en horizontal: nunca se
+    // restaura por debajo del ajuste al ancho cuando el dispositivo está girado.
+    if (_isLandscape) {
+      zoom = math.max(zoom, _fitWidthZoom(page));
+    }
+    await _goTo(page: page, fraction: _c.initial.scrollOffsetY, zoom: zoom);
+  }
+
+  /// Re-encuadre tras girar el dispositivo o redimensionar la ventana,
+  /// conservando página y desplazamiento exactos.
+  void _onOrientationChanged() {
+    final ReadingPosition? last = _lastPos;
+    if (!_ready || last == null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (!mounted || !_ctrl.isReady) {
+        return;
+      }
+      try {
+        await _fitWidth(page: last.page, fraction: last.scrollOffsetY);
+      } on Object catch (e, st) {
+        GlobalErrorHandler.instance.record(e, st);
+      }
+    });
   }
 
   void _emit() {
@@ -92,12 +146,14 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
       final Rect layout = _ctrl.layout.pageLayouts[page - 1];
       final Rect visible = _ctrl.visibleRect;
       final double frac = layout.height <= 0 ? 0 : ((visible.top - layout.top) / layout.height).clamp(0.0, 1.0);
-      _c.onPosition(ReadingPosition(
+      final ReadingPosition pos = ReadingPosition(
         page: page - 1,
         totalPages: _pageCount,
         scrollOffsetY: frac,
         zoomLevel: _ctrl.currentZoom,
-      ));
+      );
+      _lastPos = pos;
+      _c.onPosition(pos);
     } on Object {
       // Layout aún no disponible: se reintenta en el próximo cambio.
     }
@@ -258,13 +314,22 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
       ),
     );
     final ColorFilter? filter = palette.documentFilter;
-    return ColoredBox(
-      color: palette.background,
-      child: AnimatedOpacity(
-        opacity: _ready ? 1 : 0,
-        duration: const Duration(milliseconds: 140),
-        child: filter == null ? viewer : ColorFiltered(colorFilter: filter, child: viewer),
-      ),
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        final bool landscape = c.maxWidth > c.maxHeight;
+        if (_wasLandscape != null && _wasLandscape != landscape) {
+          _onOrientationChanged();
+        }
+        _wasLandscape = landscape;
+        return ColoredBox(
+          color: palette.background,
+          child: AnimatedOpacity(
+            opacity: _ready ? 1 : 0,
+            duration: const Duration(milliseconds: 140),
+            child: filter == null ? viewer : ColorFiltered(colorFilter: filter, child: viewer),
+          ),
+        );
+      },
     );
   }
 }

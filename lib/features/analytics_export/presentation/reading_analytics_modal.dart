@@ -19,7 +19,8 @@ final FutureProvider<ExportPayload> _analyticsPayloadProvider = FutureProvider<E
 /// Panel de analíticas de lectura con exportación Excel/Markdown.
 abstract final class ReadingAnalyticsModal {
   static Future<void> show(BuildContext context) {
-    final bool wide = MediaQuery.sizeOf(context).width > AetherMetrics.splitViewBreakpoint;
+    final Size size = MediaQuery.sizeOf(context);
+    final bool wide = size.width > AetherMetrics.splitViewBreakpoint && size.height > 560;
     if (wide) {
       return showDialog<void>(
         context: context,
