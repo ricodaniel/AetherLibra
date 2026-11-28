@@ -13,6 +13,7 @@ import '../../../core/di/providers.dart';
 import '../../../core/utils/formatters.dart';
 import '../data/aether_http_server.dart';
 import '../data/qr_pairing_service.dart';
+import '../data/live_sync_engine.dart';
 import 'sync_controllers.dart';
 
 /// Hub AetherSync con un único sentido de conexión: el celular escanea el QR
@@ -125,8 +126,10 @@ class _ServerCard extends ConsumerWidget {
           const SizedBox(height: 6),
           Text(
             s.running
-                ? 'Escanea el código desde AetherLibra en tu móvil (misma red Wi-Fi).'
-                : 'Activa el servidor para que otros dispositivos de tu red local se sincronicen con esta biblioteca.',
+                ? 'Escanea este QR una sola vez desde AetherLibra en tu celular (misma red Wi-Fi). '
+                    'Desde entonces el progreso, favoritos y notas se actualizan solos en tiempo real.'
+                : 'Activa el servidor para que tu celular se sincronice en tiempo real con esta biblioteca. '
+                    'Quedará activo cada vez que abras AetherLibra.',
             style: const TextStyle(color: AetherColors.textSecondary, height: 1.4),
           ),
           if (s.error != null) ...<Widget>[
@@ -175,12 +178,20 @@ class _ServerCard extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text('El código cambia cada vez que inicias el servidor.',
+                    const Text('El código se conserva al reiniciar el PC.',
                         style: TextStyle(fontSize: 12, color: AetherColors.textMuted)),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => _confirmRegenerate(context, ref),
+                      icon: const Icon(Icons.autorenew_rounded, size: 18),
+                      label: const Text('Regenerar código'),
+                    ),
                   ],
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            _LiveClients(clients: s.liveClients),
           ],
           if (s.events.isNotEmpty) ...<Widget>[
             const SizedBox(height: 18),
@@ -205,6 +216,110 @@ class _ServerCard extends ConsumerWidget {
               ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+Future<void> _confirmRegenerate(BuildContext context, WidgetRef ref) async {
+  final bool? ok = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext context) => AlertDialog(
+      title: const Text('Regenerar código'),
+      content: const Text('Los celulares emparejados dejarán de sincronizar hasta que vuelvan a escanear el nuevo QR.'),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Regenerar')),
+      ],
+    ),
+  );
+  if (ok == true) {
+    await ref.read(syncServerProvider.notifier).regenerateToken();
+  }
+}
+
+/// Celulares conectados en vivo (activos si hubo contacto en el último minuto:
+/// el long-poll renueva la conexión cada ≤ 25 s).
+class _LiveClients extends StatelessWidget {
+  const _LiveClients({required this.clients});
+
+  final Map<String, DateTime> clients;
+
+  @override
+  Widget build(BuildContext context) {
+    final DateTime now = DateTime.now();
+    final List<MapEntry<String, DateTime>> active =
+        clients.entries.where((MapEntry<String, DateTime> e) => now.difference(e.value).inSeconds < 60).toList();
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: (active.isEmpty ? AetherColors.carbonRaised : AetherColors.emerald.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(AetherMetrics.radiusM),
+        border: Border.all(color: active.isEmpty ? AetherColors.stroke : AetherColors.emerald.withValues(alpha: 0.4)),
+      ),
+      child: active.isEmpty
+          ? const Row(
+              children: <Widget>[
+                Icon(Icons.phonelink_off_rounded, size: 18, color: AetherColors.textMuted),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text('Ningún celular conectado en vivo ahora mismo.',
+                      style: TextStyle(color: AetherColors.textSecondary)),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                for (final MapEntry<String, DateTime> e in active)
+                  Row(
+                    children: <Widget>[
+                      const _PulseDot(color: AetherColors.emerald),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(e.key, style: const TextStyle(fontWeight: FontWeight.w700))),
+                      const Text('En vivo', style: TextStyle(color: AetherColors.emerald, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+/// Punto luminoso pulsante que indica conexión activa.
+class _PulseDot extends StatefulWidget {
+  const _PulseDot({required this.color});
+
+  final Color color;
+
+  @override
+  State<_PulseDot> createState() => _PulseDotState();
+}
+
+class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (BuildContext context, Widget? _) => Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: widget.color,
+          shape: BoxShape.circle,
+          boxShadow: <BoxShadow>[
+            BoxShadow(color: widget.color.withValues(alpha: 0.3 + 0.5 * _c.value), blurRadius: 4 + 8 * _c.value),
+          ],
+        ),
       ),
     );
   }
@@ -253,14 +368,24 @@ class _ClientCard extends ConsumerWidget {
             'se fusionan progreso, favoritos y notas, y se transfieren los libros que falten (verificados con SHA-256).',
             style: TextStyle(color: AetherColors.textSecondary, height: 1.4),
           ),
+          if (s.lastServer != null) ...<Widget>[
+            const SizedBox(height: 16),
+            _LiveStatusPanel(pairedName: s.lastServer!.name),
+          ],
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: s.busy ? null : () => _scan(context, ref),
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: const Text('Escanear QR del PC'),
-            ),
+            child: s.lastServer == null
+                ? FilledButton.icon(
+                    onPressed: s.busy ? null : () => _scan(context, ref),
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                    label: const Text('Escanear QR del PC'),
+                  )
+                : OutlinedButton.icon(
+                    onPressed: s.busy ? null : () => _scan(context, ref),
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                    label: const Text('Escanear de nuevo'),
+                  ),
           ),
           if (s.busy && s.progress != null) ...<Widget>[
             const SizedBox(height: 16),
@@ -307,6 +432,75 @@ class _ClientCard extends ConsumerWidget {
             const Text('Si reiniciaste el servidor en el PC, vuelve a escanear: el código cambia cada vez.',
                 style: TextStyle(fontSize: 12, color: AetherColors.textMuted)),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Estado de la sincronización en tiempo real del celular.
+class _LiveStatusPanel extends ConsumerWidget {
+  const _LiveStatusPanel({required this.pairedName});
+
+  final String pairedName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final LiveSyncSnapshot live = ref.watch(liveSyncProvider);
+    final String peer = live.peerName.isNotEmpty ? live.peerName : (pairedName.isNotEmpty ? pairedName : 'tu PC');
+    final (Color color, String title) = switch (live.status) {
+      LiveStatus.live => (AetherColors.emerald, 'En vivo con $peer'),
+      LiveStatus.connecting => (AetherColors.cyan, 'Conectando con $peer…'),
+      LiveStatus.offline => (AetherColors.amber, 'Sin conexión con $peer'),
+      LiveStatus.paused => (AetherColors.textSecondary, 'En pausa (app en segundo plano)'),
+      LiveStatus.off => (AetherColors.textMuted, 'Sincronización en vivo desactivada'),
+    };
+    final bool enabled = live.status != LiveStatus.off;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AetherMetrics.radiusM),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              if (live.status == LiveStatus.live)
+                _PulseDot(color: color)
+              else
+                Icon(Icons.circle, size: 10, color: color),
+              const SizedBox(width: 10),
+              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700))),
+              Switch(
+                value: enabled,
+                onChanged: (bool v) => ref.read(liveSyncProvider.notifier).setEnabled(enabled: v),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 20, right: 6),
+            child: Text(
+              live.message ??
+                  (live.lastSyncAt != null
+                      ? 'Última actualización ${Formatters.relative(live.lastSyncAt!)}. '
+                          'Lo que leas aquí o en el PC aparece en el otro al instante.'
+                      : 'Lo que leas aquí o en el PC aparece en el otro al instante.'),
+              style: const TextStyle(fontSize: 12, color: AetherColors.textSecondary, height: 1.35),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () async {
+                await ref.read(liveSyncProvider.notifier).forget();
+                ref.invalidate(syncClientControllerProvider);
+              },
+              child: const Text('Olvidar este PC'),
+            ),
+          ),
         ],
       ),
     );

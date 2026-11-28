@@ -227,6 +227,33 @@ final class AetherHttpServer {
       return _json(<String, Object?>{'status': 'stored'}, status: 201);
     });
 
+    // Long-poll en tiempo real: responde al instante si hay cambios posteriores
+    // a `since`; si no, mantiene la petición abierta hasta que ocurra uno.
+    r.get('$api/changes', (Request req) async {
+      _touchClient(req);
+      final int since = int.tryParse(req.url.queryParameters['since'] ?? '') ?? 0;
+      final int wait = (int.tryParse(req.url.queryParameters['wait'] ?? '') ?? 0)
+          .clamp(0, NetworkConstants.liveWaitSeconds);
+      // Cursor tomado ANTES de consultar (con solape de 1,5 s): ningún cambio
+      // concurrente se pierde; los repetidos son inocuos (LWW idempotente).
+      int cursor = DateTime.now().millisecondsSinceEpoch - 1500;
+      SyncManifest m = await _service.changesSince(since);
+      if (m.books.isEmpty && m.annotations.isEmpty && wait > 0) {
+        await _service.waitForChange(Duration(seconds: wait));
+        cursor = DateTime.now().millisecondsSinceEpoch - 1500;
+        m = await _service.changesSince(since);
+      }
+      return _json(<String, Object?>{'server_now': cursor, 'manifest': m.toJson()});
+    });
+
+    r.post('$api/sync/push', (Request req) async {
+      _touchClient(req);
+      final String body = await _readBounded(req, _maxJsonBytes);
+      final SyncManifest partial = SyncManifest.fromJson(jsonDecode(body) as Map<String, Object?>);
+      final List<String> missing = await _service.applyPush(partial);
+      return _json(<String, Object?>{'missing': missing});
+    });
+
     r.post('$api/sync/reconcile', (Request req) async {
       final String body = await _readBounded(req, _maxJsonBytes);
       final SyncManifest remote = SyncManifest.fromJson(jsonDecode(body) as Map<String, Object?>);
@@ -237,6 +264,26 @@ final class AetherHttpServer {
     });
 
     return r;
+  }
+
+  /// Dispositivos que mantienen sincronización en vivo y su último contacto.
+  Map<String, DateTime> get liveClients => Map<String, DateTime>.unmodifiable(_liveClients);
+  final Map<String, DateTime> _liveClients = <String, DateTime>{};
+
+  void _touchClient(Request req) {
+    final String raw = req.headers[NetworkConstants.deviceHeader] ?? _remoteIp(req);
+    String name;
+    try {
+      name = Uri.decodeComponent(raw);
+    } on ArgumentError {
+      name = raw;
+    }
+    name = name.replaceAll(RegExp(r'[\x00-\x1F]'), '');
+    final String key = name.length > 60 ? name.substring(0, 60) : name;
+    if (!_liveClients.containsKey(key)) {
+      _log('Conectado en vivo: $key');
+    }
+    _liveClients[key] = DateTime.now();
   }
 
   static Future<String> _readBounded(Request req, int max) async {

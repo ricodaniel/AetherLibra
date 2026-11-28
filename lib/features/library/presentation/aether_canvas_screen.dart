@@ -11,6 +11,7 @@ import '../../../core/constants/aether_metrics.dart';
 import '../../../core/database/settings_store.dart';
 import '../../../core/di/providers.dart';
 import '../../sync/presentation/aether_sync_hub_screen.dart';
+import '../../sync/presentation/sync_controllers.dart';
 import '../data/book_import_service.dart';
 import 'library_actions.dart';
 import 'library_state.dart';
@@ -46,9 +47,16 @@ class _AetherCanvasScreenState extends ConsumerState<AetherCanvasScreen> {
   Future<void> _startServices() async {
     // LRU de portadas al arrancar (isolate).
     unawaited(ref.read(coverServiceProvider).enforceCacheBudget());
+    if (Platform.isAndroid) {
+      // Celular emparejado: sincronización en vivo con el PC desde el arranque.
+      unawaited(ref.read(liveSyncProvider.notifier).startIfPaired());
+      return;
+    }
     if (!Platform.isWindows) {
       return;
     }
+    // PC: el servidor AetherSync vuelve a levantarse si estaba activo.
+    unawaited(ref.read(syncServerProvider.notifier).startIfEnabled());
     final String? folder = await ref.read(settingsProvider).get(SettingsStore.watchedFolderKey);
     _watchSub = ref.read(folderWatcherProvider).reports.listen((ImportReport r) {
       if (mounted) {

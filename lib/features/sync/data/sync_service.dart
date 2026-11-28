@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../../core/database/app_database.dart';
 import '../../../core/di/app_environment.dart';
 import '../../../core/errors/failures.dart';
 import '../../../core/isolates/hash_worker.dart';
@@ -87,6 +88,45 @@ final class SyncService {
         lastReadAt: b.lastReadAt?.millisecondsSinceEpoch,
         updatedAt: b.updatedAt.millisecondsSinceEpoch,
       );
+
+  // ------------------------------------------------------------- En vivo
+
+  /// Manifiesto parcial con libros y anotaciones modificados después de
+  /// [sinceMs] (reloj de este nodo).
+  Future<SyncManifest> changesSince(int sinceMs) async {
+    final SyncManifest all = await buildManifest();
+    return SyncManifest(
+      deviceId: all.deviceId,
+      deviceName: all.deviceName,
+      platform: all.platform,
+      generatedAt: all.generatedAt,
+      books: <SyncBookRecord>[for (final SyncBookRecord b in all.books) if (b.updatedAt > sinceMs) b],
+      annotations: <SyncAnnotationRecord>[
+        for (final SyncAnnotationRecord a in all.annotations) if (a.updatedAt > sinceMs) a,
+      ],
+    );
+  }
+
+  /// Espera (como máximo [max]) a que cambie el progreso, un favorito o una
+  /// nota en la base de datos local. Base del long-poll en tiempo real.
+  Future<void> waitForChange(Duration max) async {
+    try {
+      await _env.database.changes
+          .firstWhere((Set<String> t) => t.contains(Tables.books) || t.contains(Tables.annotations))
+          .timeout(max);
+    } on TimeoutException {
+      // Sin cambios en la ventana de espera.
+    } on StateError {
+      // Base de datos cerrada.
+    }
+  }
+
+  /// Aplica un envío parcial en vivo. Devuelve los hashes de libros que este
+  /// nodo aún no tiene (el emisor debe subirlos con una sincronización completa).
+  Future<List<String>> applyPush(SyncManifest partial) async {
+    final SyncDelta delta = await applyRemote(partial);
+    return <String>[for (final SyncBookRecord r in delta.missingLocally) r.fileHash];
+  }
 
   /// Aplica localmente lo que gana del manifiesto [remote].
   Future<SyncDelta> applyRemote(SyncManifest remote) async {

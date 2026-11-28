@@ -13,6 +13,7 @@ import '../../features/library/domain/library_repository.dart';
 import '../../features/reader/data/sqlite_reader_repositories.dart';
 import '../../features/reader/domain/reader_entities.dart';
 import '../../features/sync/data/aether_sync_client.dart';
+import '../../features/sync/data/live_sync_engine.dart';
 import '../../features/sync/data/qr_pairing_service.dart';
 import '../../features/sync/data/sync_service.dart';
 import '../database/app_database.dart';
@@ -68,6 +69,17 @@ final Provider<SyncService> syncServiceProvider = Provider<SyncService>((Ref ref
 
 final Provider<AetherSyncClient> syncClientProvider =
     Provider<AetherSyncClient>((Ref ref) => AetherSyncClient(ref.watch(syncServiceProvider)));
+
+final Provider<LiveSyncEngine> liveSyncEngineProvider = Provider<LiveSyncEngine>((Ref ref) {
+  final LiveSyncEngine engine = LiveSyncEngine(
+    service: ref.watch(syncServiceProvider),
+    client: ref.watch(syncClientProvider),
+    settings: ref.watch(settingsProvider),
+    dbChanges: ref.watch(databaseProvider).changes,
+  );
+  ref.onDispose(engine.dispose);
+  return engine;
+});
 
 final Provider<QrPairingService> pairingServiceProvider =
     Provider<QrPairingService>((Ref ref) => QrPairingService());

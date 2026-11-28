@@ -8,7 +8,9 @@ import 'package:aether_libra/features/library/domain/book_entity.dart';
 import 'package:aether_libra/features/reader/domain/reader_entities.dart';
 import 'package:aether_libra/features/sync/data/aether_http_server.dart';
 import 'package:aether_libra/features/sync/data/aether_sync_client.dart';
+import 'package:aether_libra/features/sync/data/live_sync_engine.dart';
 import 'package:aether_libra/features/sync/data/qr_pairing_service.dart';
+import 'package:aether_libra/features/sync/domain/sync_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/test_env.dart';
@@ -149,5 +151,78 @@ void main() {
     expect(PairingInfo.tryParse('aether://pair?h=8.8.8.8&p=8765&t=X'), isNull);
     expect(PairingInfo.tryParse('https://evil.com'), isNull);
     expect(QrPairingService.normalizeToken('k7q2-m9xa'), token);
+  });
+
+  group('Tiempo real', () {
+    Future<(BookEntity, BookEntity)> pairWithSharedBook() async {
+      final String path = await pc.writeExternal('Compartido.txt', 'Texto compartido. ' * 300);
+      final BookEntity onPc = (await pc.importer.importPaths(<String>[path])).added.single;
+      await AetherSyncClient(phone.sync).synchronize(PairingInfo(host: '127.0.0.1', port: port, token: token));
+      final BookEntity onPhone = (await phone.library.getBookByHash(onPc.fileHash))!;
+      return (onPc, onPhone);
+    }
+
+    Future<T> eventually<T>(Future<T> Function() probe, bool Function(T) ok, {int ms = 8000}) async {
+      final Stopwatch sw = Stopwatch()..start();
+      T v = await probe();
+      while (!ok(v) && sw.elapsedMilliseconds < ms) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        v = await probe();
+      }
+      return v;
+    }
+
+    test('el long-poll responde en cuanto el PC cambia (sin esperar el timeout)', () async {
+      final (BookEntity onPc, BookEntity _) = await pairWithSharedBook();
+      final AetherSyncClient client = AetherSyncClient(phone.sync);
+      final int since = DateTime.now().millisecondsSinceEpoch;
+      final Stopwatch sw = Stopwatch()..start();
+      final Future<({int serverNow, SyncManifest manifest})> pending = client.pullChanges(
+        PairingInfo(host: '127.0.0.1', port: port, token: token),
+        since: since,
+        waitSeconds: 20,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await pc.progress.savePosition(onPc.id, const ReadingPosition(page: 1, totalPages: 3, scrollOffsetY: 0.25));
+      final ({int serverNow, SyncManifest manifest}) r = await pending;
+      expect(sw.elapsed.inSeconds, lessThan(5), reason: 'debe despertar con el cambio, no a los 20 s');
+      expect(r.manifest.books.map((SyncBookRecord b) => b.fileHash), contains(onPc.fileHash));
+    });
+
+    test('LiveSyncEngine propaga progreso en ambos sentidos automáticamente', () async {
+      final (BookEntity onPc, BookEntity onPhone) = await pairWithSharedBook();
+      final LiveSyncEngine engine = LiveSyncEngine(
+        service: phone.sync,
+        client: AetherSyncClient(phone.sync),
+        settings: phone.env.settings,
+        dbChanges: phone.env.database.changes,
+        pushDebounce: const Duration(milliseconds: 150),
+        waitSeconds: 5,
+      );
+      await engine.start(PairingInfo(host: '127.0.0.1', port: port, token: token, name: 'PC'));
+      try {
+        // Celular → PC
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await phone.progress.savePosition(onPhone.id, const ReadingPosition(page: 2, totalPages: 3, scrollOffsetY: 0.4));
+        final BookEntity pcView = await eventually(
+          () async => (await pc.library.getBookByHash(onPc.fileHash))!,
+          (BookEntity b) => b.currentPage == 2,
+        );
+        expect(pcView.currentPage, 2);
+        expect(pcView.scrollOffsetY, closeTo(0.4, 1e-9));
+
+        // PC → celular
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await pc.progress.savePosition(onPc.id, const ReadingPosition(page: 0, totalPages: 3, scrollOffsetY: 0.9));
+        final BookEntity phoneView = await eventually(
+          () async => (await phone.library.getBookByHash(onPc.fileHash))!,
+          (BookEntity b) => b.currentPage == 0 && b.scrollOffsetY > 0.8,
+        );
+        expect(phoneView.scrollOffsetY, closeTo(0.9, 1e-9));
+        expect(engine.current.status, LiveStatus.live);
+      } finally {
+        await engine.dispose();
+      }
+    });
   });
 }

@@ -209,8 +209,66 @@ final class AetherSyncClient {
   Uri _uri(PairingInfo info, String path) =>
       info.baseUri.replace(path: '${NetworkConstants.apiPrefix}$path');
 
-  void _auth(HttpClientRequest req, PairingInfo info) =>
-      req.headers.set(NetworkConstants.tokenHeader, QrPairingService.normalizeToken(info.token));
+  void _auth(HttpClientRequest req, PairingInfo info) => req.headers
+    ..set(NetworkConstants.tokenHeader, QrPairingService.normalizeToken(info.token))
+    ..set(NetworkConstants.deviceHeader, Uri.encodeComponent(_service.deviceName));
+
+  // ------------------------------------------------------------- En vivo
+
+  /// Long-poll de cambios del servidor posteriores a [since] (reloj del
+  /// servidor). [onClient] expone el cliente HTTP para poder cancelarlo.
+  Future<({int serverNow, SyncManifest manifest})> pullChanges(
+    PairingInfo info, {
+    required int since,
+    int waitSeconds = NetworkConstants.liveWaitSeconds,
+    void Function(HttpClient client)? onClient,
+  }) async {
+    final HttpClient http = _newClient();
+    onClient?.call(http);
+    try {
+      final Uri uri = _uri(info, '/changes').replace(
+        queryParameters: <String, String>{'since': '$since', 'wait': '$waitSeconds'},
+      );
+      final HttpClientRequest req = await http.getUrl(uri);
+      _auth(req, info);
+      final HttpClientResponse res = await req.close().timeout(Duration(seconds: waitSeconds + 15));
+      final Map<String, Object?> j = await _decode(res);
+      return (
+        serverNow: (j['server_now'] as num).toInt(),
+        manifest: SyncManifest.fromJson(j['manifest'] as Map<String, Object?>),
+      );
+    } on SocketException catch (e) {
+      throw SyncFailure('PC no disponible', e);
+    } on TimeoutException catch (e) {
+      throw SyncFailure('El PC no respondió', e);
+    } on HttpException catch (e) {
+      throw SyncFailure('Conexión interrumpida', e);
+    } finally {
+      http.close(force: true);
+    }
+  }
+
+  /// Envía cambios locales parciales. Devuelve los hashes de libros que el
+  /// servidor no tiene todavía.
+  Future<List<String>> pushChanges(PairingInfo info, SyncManifest partial) async {
+    final HttpClient http = _newClient();
+    try {
+      final HttpClientRequest req = await http.postUrl(_uri(info, '/sync/push'));
+      _auth(req, info);
+      req.headers.contentType = ContentType.json;
+      final List<int> body = utf8.encode(jsonEncode(partial.toJson()));
+      req.contentLength = body.length;
+      req.add(body);
+      final Map<String, Object?> j = await _decode(await req.close().timeout(const Duration(seconds: 30)));
+      return <String>[for (final Object? h in (j['missing'] as List<Object?>?) ?? const <Object?>[]) h as String];
+    } on SocketException catch (e) {
+      throw SyncFailure('PC no disponible', e);
+    } on TimeoutException catch (e) {
+      throw SyncFailure('El PC no respondió', e);
+    } finally {
+      http.close(force: true);
+    }
+  }
 
   Future<Map<String, Object?>> _decode(HttpClientResponse res) async {
     final String text = await utf8.decodeStream(res);
