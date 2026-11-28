@@ -15,20 +15,18 @@ import '../data/aether_http_server.dart';
 import '../data/qr_pairing_service.dart';
 import 'sync_controllers.dart';
 
-/// Hub AetherSync: modo Servidor (PC) y modo Cliente (Android). Ambos modos
-/// están disponibles en ambas plataformas; el orden se adapta al dispositivo.
+/// Hub AetherSync con un único sentido de conexión: el celular escanea el QR
+/// que muestra el PC. Windows sólo actúa como servidor; Android sólo como
+/// cliente por QR (sin introducción manual de IP/código).
 class AetherSyncHubScreen extends ConsumerWidget {
   const AetherSyncHubScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final TextTheme t = Theme.of(context).textTheme;
-    final List<Widget> cards = Platform.isAndroid
-        ? const <Widget>[_ClientCard(), SizedBox(height: 16), _ServerCard()]
-        : const <Widget>[_ServerCard(), SizedBox(height: 16), _ClientCard()];
+    final Widget card = Platform.isAndroid ? const _ClientCard() : const _ServerCard();
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
-        final bool twoCols = c.maxWidth > 1100;
         return ListView(
           padding: EdgeInsets.fromLTRB(
               AetherMetrics.gutter, MediaQuery.paddingOf(context).top + 20, AetherMetrics.gutter, AetherMetrics.dockHeight + 48),
@@ -57,19 +55,14 @@ class AetherSyncHubScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 22),
-            if (twoCols)
-              const Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(child: _ServerCard()),
-                  SizedBox(width: 16),
-                  Expanded(child: _ClientCard()),
-                ],
-              )
-            else
-              ...cards,
-            const SizedBox(height: 16),
-            const _HowItWorks(),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  children: <Widget>[card, const SizedBox(height: 16), const _HowItWorks()],
+                ),
+              ),
+            ),
           ],
         );
       },
@@ -219,26 +212,10 @@ class _ServerCard extends ConsumerWidget {
 
 // ------------------------------------------------------------------ Client
 
-class _ClientCard extends ConsumerStatefulWidget {
+class _ClientCard extends ConsumerWidget {
   const _ClientCard();
 
-  @override
-  ConsumerState<_ClientCard> createState() => _ClientCardState();
-}
-
-class _ClientCardState extends ConsumerState<_ClientCard> {
-  final TextEditingController _host = TextEditingController();
-  final TextEditingController _code = TextEditingController();
-  bool _prefilled = false;
-
-  @override
-  void dispose() {
-    _host.dispose();
-    _code.dispose();
-    super.dispose();
-  }
-
-  Future<void> _scan() async {
+  Future<void> _scan(BuildContext context, WidgetRef ref) async {
     final String? raw = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(builder: (BuildContext context) => const _QrScannerPage()),
     );
@@ -247,42 +224,17 @@ class _ClientCardState extends ConsumerState<_ClientCard> {
     }
     final PairingInfo? info = PairingInfo.tryParse(raw);
     if (info == null) {
-      if (mounted) {
+      if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('El QR no es un código AetherSync válido')));
       }
       return;
     }
-    _host.text = info.host;
-    _code.text = QrPairingService.formatToken(info.token);
     await ref.read(syncClientControllerProvider.notifier).sync(info);
   }
 
-  Future<void> _manual() async {
-    final String host = _host.text.trim().split(':').first;
-    if (!QrPairingService.isValidHost(host)) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('Introduce una IP local válida (p. ej. 192.168.1.20)')),
-      );
-      return;
-    }
-    final String token = QrPairingService.normalizeToken(_code.text);
-    if (token.length != 8) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('El código tiene 8 caracteres')));
-      return;
-    }
-    await ref.read(syncClientControllerProvider.notifier).sync(
-          PairingInfo(host: host, port: NetworkConstants.syncPort, token: token),
-        );
-  }
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ClientState s = ref.watch(syncClientControllerProvider);
-    if (!_prefilled && s.lastServer != null) {
-      _prefilled = true;
-      _host.text = s.lastServer!.host;
-      _code.text = QrPairingService.formatToken(s.lastServer!.token);
-    }
     return _Card(
       highlight: s.busy,
       child: Column(
@@ -290,64 +242,24 @@ class _ClientCardState extends ConsumerState<_ClientCard> {
         children: <Widget>[
           const Row(
             children: <Widget>[
-              Icon(Icons.phonelink_ring_rounded, color: AetherColors.cyan),
+              Icon(Icons.qr_code_scanner_rounded, color: AetherColors.cyan),
               SizedBox(width: 10),
-              Expanded(child: Text('Conectar a un servidor', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+              Expanded(child: Text('Conectar con tu PC', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
             ],
           ),
           const SizedBox(height: 6),
           const Text(
-            'Fusiona progreso exacto, favoritos y notas en ambos sentidos, y transfiere los libros que falten (verificados con SHA-256).',
+            'En el PC abre AetherSync y activa el servidor. Luego escanea aquí el código QR que aparece en pantalla: '
+            'se fusionan progreso, favoritos y notas, y se transfieren los libros que falten (verificados con SHA-256).',
             style: TextStyle(color: AetherColors.textSecondary, height: 1.4),
           ),
           const SizedBox(height: 16),
-          if (Platform.isAndroid) ...<Widget>[
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: s.busy ? null : _scan,
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-                label: const Text('Escanear QR del PC'),
-              ),
-            ),
-            const SizedBox(height: 14),
-            const Row(
-              children: <Widget>[
-                Expanded(child: Divider()),
-                Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('o manualmente', style: TextStyle(color: AetherColors.textMuted))),
-                Expanded(child: Divider()),
-              ],
-            ),
-            const SizedBox(height: 14),
-          ],
-          Row(
-            children: <Widget>[
-              Expanded(
-                flex: 3,
-                child: TextField(
-                  controller: _host,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(hintText: '192.168.1.20', labelText: 'IP del servidor'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: _code,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(hintText: 'XXXX-XXXX', labelText: 'Código'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: s.busy ? null : _manual,
-              icon: const Icon(Icons.sync_rounded),
-              label: Text(s.lastServer?.name.isNotEmpty ?? false ? 'Sincronizar con ${s.lastServer!.name}' : 'Sincronizar ahora'),
+            child: FilledButton.icon(
+              onPressed: s.busy ? null : () => _scan(context, ref),
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: const Text('Escanear QR del PC'),
             ),
           ),
           if (s.busy && s.progress != null) ...<Widget>[
@@ -391,6 +303,9 @@ class _ClientCardState extends ConsumerState<_ClientCard> {
           if (s.error != null) ...<Widget>[
             const SizedBox(height: 14),
             Text(s.error!, style: const TextStyle(color: AetherColors.danger)),
+            const SizedBox(height: 4),
+            const Text('Si reiniciaste el servidor en el PC, vuelve a escanear: el código cambia cada vez.',
+                style: TextStyle(fontSize: 12, color: AetherColors.textMuted)),
           ],
         ],
       ),
@@ -404,8 +319,9 @@ class _HowItWorks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const List<(IconData, String)> steps = <(IconData, String)>[
-      (Icons.wifi_rounded, 'Ambos dispositivos en la misma red Wi-Fi (sin Internet).'),
-      (Icons.lock_outline_rounded, 'Código efímero obligatorio; sólo IPs privadas; rutas saneadas.'),
+      (Icons.wifi_rounded, 'PC y celular en la misma red Wi-Fi (sin Internet).'),
+      (Icons.qr_code_2_rounded, 'El PC muestra el QR; el celular lo escanea. La conexión siempre va del celular al PC.'),
+      (Icons.lock_outline_rounded, 'El QR lleva un código efímero que cambia en cada inicio del servidor; sólo IPs privadas.'),
       (Icons.compare_arrows_rounded, 'Conflictos resueltos por Last-Write-Wins determinista (updated_at + SHA-256).'),
       (Icons.verified_outlined, 'Cada libro transferido se verifica con SHA-256 antes de registrarse.'),
     ];
