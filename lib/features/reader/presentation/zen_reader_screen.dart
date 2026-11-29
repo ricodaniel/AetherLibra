@@ -74,6 +74,8 @@ class _ZenReaderScreenState extends ConsumerState<ZenReaderScreen> {
   AtomicProgressTracker? _tracker;
   bool _hud = false;
   double _dim = 0;
+  Widget? _engineWidget;
+  Object? _engineKey;
 
   @override
   void initState() {
@@ -345,12 +347,19 @@ class _ZenReaderScreenState extends ConsumerState<ZenReaderScreen> {
         annotations: annotations,
         onAnnotateSelection: (String t, {required bool asNote}) => unawaited(_annotate(t, asNote: asNote)),
       );
-      final Widget engine = switch (loaded) {
-        _LoadedPdf(:final String path) => PdfEngineView(path: path, config: config),
-        _LoadedText(:final ParsedDocument doc, :final bool markdown) =>
-          TextEngineView(document: doc, markdown: markdown, config: config),
-        _LoadedComic(:final List<String> pages) => ComicEngineView(pages: pages, config: config),
-      };
+      // El motor sólo se reconstruye si cambian el perfil cromático o las
+      // anotaciones. Mostrar el HUD, mover el brillo o el TTS reutilizan la
+      // misma instancia y Flutter omite todo el subárbol del documento (en
+      // PDF, además, evita que pdfrx recalcule la disposición de páginas).
+      final Object engineKey = Object.hash(palette, identityHashCode(annotations));
+      final Widget engine = (_engineKey == engineKey ? _engineWidget : null) ??
+          (_engineWidget = switch (loaded) {
+            _LoadedPdf(:final String path) => PdfEngineView(path: path, config: config),
+            _LoadedText(:final ParsedDocument doc, :final bool markdown) =>
+              TextEngineView(document: doc, markdown: markdown, config: config),
+            _LoadedComic(:final List<String> pages) => ComicEngineView(pages: pages, config: config),
+          });
+      _engineKey = engineKey;
       body = DesktopShortcuts(
         actions: _shortcuts,
         child: Stack(

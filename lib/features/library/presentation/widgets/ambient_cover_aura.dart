@@ -5,27 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/constants/aether_colors.dart';
 
 /// Atmósfera dinámica: resplandor tipo mesh-gradient derivado del color
-/// dominante de la portada activa, fusionado con Petróleo y Carbón. Deriva
-/// lentamente para dar sensación de "materia viva" sin coste perceptible.
-class AmbientCoverAura extends StatefulWidget {
+/// dominante de la portada activa, fusionado con Petróleo y Carbón.
+///
+/// Sólo se anima la transición al cambiar de libro (900 ms). En reposo es una
+/// imagen estática: la versión anterior redibujaba el degradado a 60 fps de
+/// forma continua y consumía CPU/GPU aunque la app estuviera inactiva.
+class AmbientCoverAura extends StatelessWidget {
   const AmbientCoverAura({required this.child, super.key, this.accent});
 
   final Color? accent;
   final Widget child;
-
-  @override
-  State<AmbientCoverAura> createState() => _AmbientCoverAuraState();
-}
-
-class _AmbientCoverAuraState extends State<AmbientCoverAura> with SingleTickerProviderStateMixin {
-  late final AnimationController _drift =
-      AnimationController(vsync: this, duration: const Duration(seconds: 24))..repeat();
-
-  @override
-  void dispose() {
-    _drift.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,14 +23,11 @@ class _AmbientCoverAuraState extends State<AmbientCoverAura> with SingleTickerPr
         Positioned.fill(
           child: RepaintBoundary(
             child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(end: widget.accent ?? AetherColors.petrol),
+              tween: ColorTween(end: accent ?? AetherColors.petrol),
               duration: const Duration(milliseconds: 900),
               curve: Curves.easeOutCubic,
-              builder: (BuildContext context, Color? c, Widget? _) => AnimatedBuilder(
-                animation: _drift,
-                builder: (BuildContext context, Widget? _) => CustomPaint(
-                  painter: _MeshPainter(color: c ?? AetherColors.petrol, t: _drift.value),
-                ),
+              builder: (BuildContext context, Color? c, Widget? _) => CustomPaint(
+                painter: _MeshPainter(color: c ?? AetherColors.petrol, t: 0.15),
               ),
             ),
           ),
@@ -60,7 +46,7 @@ class _AmbientCoverAuraState extends State<AmbientCoverAura> with SingleTickerPr
             ),
           ),
         ),
-        widget.child,
+        child,
       ],
     );
   }

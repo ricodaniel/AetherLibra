@@ -231,19 +231,18 @@ final class AetherHttpServer {
     // a `since`; si no, mantiene la petición abierta hasta que ocurra uno.
     r.get('$api/changes', (Request req) async {
       _touchClient(req);
-      final int since = int.tryParse(req.url.queryParameters['since'] ?? '') ?? 0;
+      final int since = int.tryParse(req.url.queryParameters['since'] ?? '') ?? -1;
       final int wait = (int.tryParse(req.url.queryParameters['wait'] ?? '') ?? 0)
           .clamp(0, NetworkConstants.liveWaitSeconds);
-      // Cursor tomado ANTES de consultar (con solape de 1,5 s): ningún cambio
-      // concurrente se pierde; los repetidos son inocuos (LWW idempotente).
-      int cursor = DateTime.now().millisecondsSinceEpoch - 1500;
-      SyncManifest m = await _service.changesSince(since);
-      if (m.books.isEmpty && m.annotations.isEmpty && wait > 0) {
+      ({int cursor, SyncManifest manifest}) r = await _service.changesSince(since);
+      if (r.manifest.books.isEmpty && r.manifest.annotations.isEmpty && wait > 0) {
         await _service.waitForChange(Duration(seconds: wait));
-        cursor = DateTime.now().millisecondsSinceEpoch - 1500;
-        m = await _service.changesSince(since);
+        // Agrupa ráfagas (p. ej. guardados de posición al desplazarse) en una
+        // sola respuesta en lugar de despertar al celular por cada una.
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        r = await _service.changesSince(since);
       }
-      return _json(<String, Object?>{'server_now': cursor, 'manifest': m.toJson()});
+      return _json(<String, Object?>{'cursor': r.cursor, 'manifest': r.manifest.toJson()});
     });
 
     r.post('$api/sync/push', (Request req) async {

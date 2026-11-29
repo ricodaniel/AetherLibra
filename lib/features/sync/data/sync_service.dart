@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
 
@@ -9,9 +10,11 @@ import '../../../core/errors/failures.dart';
 import '../../../core/isolates/hash_worker.dart';
 import '../../../core/utils/path_sanitizer.dart';
 import '../../library/data/book_import_service.dart';
+import '../../library/data/book_mapper.dart';
 import '../../library/data/zip_container_loader.dart';
 import '../../library/domain/book_entity.dart';
 import '../../library/domain/library_repository.dart';
+import '../../reader/data/sqlite_reader_repositories.dart';
 import '../../reader/domain/reader_entities.dart';
 import '../domain/conflict_resolver.dart';
 import '../domain/sync_models.dart';
@@ -91,21 +94,53 @@ final class SyncService {
 
   // ------------------------------------------------------------- En vivo
 
-  /// Manifiesto parcial con libros y anotaciones modificados después de
-  /// [sinceMs] (reloj de este nodo).
-  Future<SyncManifest> changesSince(int sinceMs) async {
-    final SyncManifest all = await buildManifest();
-    return SyncManifest(
-      deviceId: all.deviceId,
-      deviceName: all.deviceName,
-      platform: all.platform,
-      generatedAt: all.generatedAt,
-      books: <SyncBookRecord>[for (final SyncBookRecord b in all.books) if (b.updatedAt > sinceMs) b],
-      annotations: <SyncAnnotationRecord>[
-        for (final SyncAnnotationRecord a in all.annotations) if (a.updatedAt > sinceMs) a,
-      ],
+  /// Cambios sincronizables posteriores a la secuencia [sinceSeq] (contador
+  /// SQLite del nodo; `-1` = todo). Devuelve el nuevo cursor y un manifiesto
+  /// parcial. Consulta indexada: no recorre la biblioteca completa.
+  Future<({int cursor, SyncManifest manifest})> changesSince(int sinceSeq) async {
+    final AppDatabase db = _env.database;
+    // El contador se lee ANTES de consultar: lo escrito después aparecerá en
+    // la siguiente petición (SQLite serializa escrituras y lecturas).
+    final List<Map<String, Object?>> counter = await db.query('SELECT value FROM sync_counter WHERE id = 1');
+    int cursor = counter.isEmpty ? 0 : (counter.first['value'] as num).toInt();
+    final List<Map<String, Object?>> bookRows =
+        await db.query('SELECT * FROM books WHERE sync_seq > ? ORDER BY sync_seq', <Object?>[sinceSeq]);
+    final List<Map<String, Object?>> annRows = await db.query(
+      'SELECT a.*, b.file_hash AS book_hash FROM annotations a JOIN books b ON b.id = a.book_id '
+      'WHERE a.sync_seq > ? ORDER BY a.sync_seq',
+      <Object?>[sinceSeq],
+    );
+    for (final Map<String, Object?> r in <Map<String, Object?>>[...bookRows, ...annRows]) {
+      cursor = math.max(cursor, ((r['sync_seq'] as num?) ?? 0).toInt());
+    }
+    return (
+      cursor: cursor,
+      manifest: SyncManifest(
+        deviceId: _env.deviceId,
+        deviceName: _env.deviceName,
+        platform: _env.platformName,
+        generatedAt: DateTime.now().millisecondsSinceEpoch,
+        books: <SyncBookRecord>[for (final Map<String, Object?> r in bookRows) toRecord(BookMapper.fromRow(r))],
+        annotations: <SyncAnnotationRecord>[
+          for (final Map<String, Object?> r in annRows)
+            _annotationRecord(SqliteAnnotationRepository.fromRow(r), r['book_hash'] as String),
+        ],
+      ),
     );
   }
+
+  static SyncAnnotationRecord _annotationRecord(AnnotationEntity a, String fileHash) => SyncAnnotationRecord(
+        id: a.id,
+        fileHash: fileHash,
+        kind: a.kind.id,
+        pageNumber: a.pageNumber,
+        selectedText: a.selectedText,
+        noteContent: a.noteContent,
+        colorHex: a.colorHex,
+        isDeleted: a.isDeleted,
+        createdAt: a.createdAt.millisecondsSinceEpoch,
+        updatedAt: a.updatedAt.millisecondsSinceEpoch,
+      );
 
   /// Espera (como máximo [max]) a que cambie el progreso, un favorito o una
   /// nota en la base de datos local. Base del long-poll en tiempo real.

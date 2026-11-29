@@ -79,8 +79,9 @@ final class LiveSyncEngine {
     _info = info;
     _running = true;
     _paused = false;
-    _cursor = 0;
-    _pushCursor = int.tryParse(await _settings.get(SettingsStore.livePushCursorKey) ?? '') ?? 0;
+    _cursor = -1;
+    _known.clear();
+    _pushCursor = int.tryParse(await _settings.get(SettingsStore.livePushCursorKey) ?? '') ?? -1;
     final int gen = ++_generation;
     _emit(LiveStatus.connecting);
     _dbSub = _dbChanges
@@ -143,7 +144,7 @@ final class LiveSyncEngine {
         continue;
       }
       try {
-        final ({int serverNow, SyncManifest manifest}) r = await _client.pullChanges(
+        final ({int cursor, SyncManifest manifest}) r = await _client.pullChanges(
           _info!,
           since: _cursor,
           waitSeconds: waitSeconds,
@@ -153,8 +154,9 @@ final class LiveSyncEngine {
         if (!_running || gen != _generation) {
           break;
         }
-        _cursor = r.serverNow;
+        _cursor = r.cursor;
         final SyncDelta delta = await _service.applyRemote(r.manifest);
+        _remember(r.manifest);
         if (delta.missingLocally.isNotEmpty) {
           await _runFullSync();
         }
@@ -198,21 +200,23 @@ final class LiveSyncEngine {
     try {
       do {
         _pushAgain = false;
-        // Cursor con reloj local y 2 s de solape: un reenvío es inocuo
-        // (LWW idempotente); perder un cambio no lo sería.
-        final int startedAt = DateTime.now().millisecondsSinceEpoch - 2000;
-        final SyncManifest partial = await _service.changesSince(_pushCursor);
-        if (partial.books.isEmpty && partial.annotations.isEmpty) {
-          break;
+        final ({int cursor, SyncManifest manifest}) local = await _service.changesSince(_pushCursor);
+        // Lo recién recibido del PC también incrementa la secuencia local:
+        // se filtra por huella para no devolvérselo (sin ecos ni bucles).
+        final SyncManifest partial = _withoutEchoes(local.manifest);
+        if (partial.books.isNotEmpty || partial.annotations.isNotEmpty) {
+          final List<String> missing = await _client.pushChanges(info, partial);
+          _remember(partial);
+          if (missing.isNotEmpty) {
+            await _runFullSync();
+          }
+          if (_current.status != LiveStatus.paused) {
+            _emit(LiveStatus.live, lastSyncAt: DateTime.now());
+          }
         }
-        final List<String> missing = await _client.pushChanges(info, partial);
-        _pushCursor = startedAt;
-        await _settings.set(SettingsStore.livePushCursorKey, '$startedAt');
-        if (missing.isNotEmpty) {
-          await _runFullSync();
-        }
-        if (_current.status != LiveStatus.paused) {
-          _emit(LiveStatus.live, lastSyncAt: DateTime.now());
+        if (local.cursor != _pushCursor) {
+          _pushCursor = local.cursor;
+          await _settings.set(SettingsStore.livePushCursorKey, '${local.cursor}');
         }
       } while (_pushAgain && _running);
     } on Object catch (e) {
@@ -241,6 +245,41 @@ final class LiveSyncEngine {
       }
     }();
   }
+
+  // -------------------------------------------------------------- Huellas
+
+  /// Última versión conocida (enviada o recibida) de cada registro.
+  final Map<String, String> _known = <String, String>{};
+
+  static String _bookFp(SyncBookRecord b) =>
+      '${b.updatedAt}|${b.status}|${b.isFavorite}|${b.currentPage}|${b.scrollOffsetY}|${b.zoomLevel}';
+
+  static String _annFp(SyncAnnotationRecord a) =>
+      '${a.updatedAt}|${a.isDeleted}|${a.colorHex}|${a.noteContent}';
+
+  void _remember(SyncManifest m) {
+    for (final SyncBookRecord b in m.books) {
+      _known['b:${b.fileHash}'] = _bookFp(b);
+    }
+    for (final SyncAnnotationRecord a in m.annotations) {
+      _known['a:${a.id}'] = _annFp(a);
+    }
+  }
+
+  SyncManifest _withoutEchoes(SyncManifest m) => SyncManifest(
+        deviceId: m.deviceId,
+        deviceName: m.deviceName,
+        platform: m.platform,
+        generatedAt: m.generatedAt,
+        books: <SyncBookRecord>[
+          for (final SyncBookRecord b in m.books)
+            if (_known['b:${b.fileHash}'] != _bookFp(b)) b,
+        ],
+        annotations: <SyncAnnotationRecord>[
+          for (final SyncAnnotationRecord a in m.annotations)
+            if (_known['a:${a.id}'] != _annFp(a)) a,
+        ],
+      );
 
   // -------------------------------------------------------------- Helpers
 

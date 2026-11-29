@@ -192,18 +192,72 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
       return;
     }
     for (final AnnotationEntity a in anns) {
-      final (int, int)? range = TextMatch.findNormalized(text.fullText, a.selectedText);
-      if (range == null) {
+      final List<Rect> lines = _highlightGeometry(a, text, page);
+      if (lines.isEmpty) {
         continue;
       }
       final Paint paint = Paint()
         ..color = _hex(a.colorHex).withValues(alpha: 0.42)
         ..blendMode = BlendMode.multiply;
-      for (int i = range.$1; i < range.$2 && i < text.charRects.length; i++) {
-        final Rect r = text.charRects[i].toRect(page: page, scaledPageSize: pageRect.size).translate(pageRect.left, pageRect.top);
-        canvas.drawRect(r.inflate(0.6), paint);
+      // Por fotograma sólo se escalan unos pocos rectángulos (uno por línea),
+      // con el mismo factor uniforme que usa pdfrx (alto vista / alto página).
+      final double s = pageRect.height / page.height;
+      for (final Rect n in lines) {
+        canvas.drawRect(
+          Rect.fromLTRB(
+            pageRect.left + n.left * s,
+            pageRect.top + n.top * s,
+            pageRect.left + n.right * s,
+            pageRect.top + n.bottom * s,
+          ).inflate(0.6),
+          paint,
+        );
       }
     }
+  }
+
+  /// Rectángulos (en puntos de la página, origen arriba-izquierda) de un
+  /// subrayado, fusionados por línea. Se calcula una única vez por subrayado y versión:
+  /// antes se recorría el texto completo de la página en cada fotograma, lo
+  /// que volvía el visor muy lento al acumular subrayados.
+  final Map<String, List<Rect>> _geometryCache = <String, List<Rect>>{};
+
+  List<Rect> _highlightGeometry(AnnotationEntity a, PdfPageText text, PdfPage page) {
+    final String key = '${a.id}|${a.updatedAt.millisecondsSinceEpoch}|${page.pageNumber}';
+    final List<Rect>? cached = _geometryCache[key];
+    if (cached != null) {
+      return cached;
+    }
+    final List<Rect> out = <Rect>[];
+    final (int, int)? range = TextMatch.findNormalized(text.fullText, a.selectedText);
+    if (range != null) {
+      Rect? line;
+      for (int i = range.$1; i < range.$2 && i < text.charRects.length; i++) {
+        final Rect r = text.charRects[i].toRect(page: page);
+        if (r.width <= 0 || r.height <= 0) {
+          continue;
+        }
+        final Rect? cur = line;
+        final bool sameLine = cur != null &&
+            (r.center.dy - cur.center.dy).abs() < cur.height * 0.6 &&
+            r.left <= cur.right + cur.height * 1.5;
+        if (sameLine) {
+          line = cur.expandToInclude(r);
+        } else {
+          if (cur != null) {
+            out.add(cur);
+          }
+          line = r;
+        }
+      }
+      if (line != null) {
+        out.add(line);
+      }
+    }
+    if (_geometryCache.length > 400) {
+      _geometryCache.clear();
+    }
+    return _geometryCache[key] = out;
   }
 
   // ------------------------------------------------------------ Delegado

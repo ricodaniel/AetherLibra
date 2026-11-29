@@ -16,7 +16,7 @@ final class SettingsStore {
   static const String serverTokenKey = 'sync_server_token';
   static const String serverAutostartKey = 'sync_server_autostart';
   static const String liveSyncKey = 'live_sync_enabled';
-  static const String livePushCursorKey = 'live_push_cursor';
+  static const String livePushCursorKey = 'live_push_seq';
 
   Future<String?> get(String key) async {
     final List<Map<String, Object?>> rows =

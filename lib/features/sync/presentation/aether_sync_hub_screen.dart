@@ -286,40 +286,22 @@ class _LiveClients extends StatelessWidget {
   }
 }
 
-/// Punto luminoso pulsante que indica conexión activa.
-class _PulseDot extends StatefulWidget {
+/// Punto luminoso que indica conexión activa (estático: sin animación
+/// continua, para no consumir CPU mientras la pantalla está abierta).
+class _PulseDot extends StatelessWidget {
   const _PulseDot({required this.color});
 
   final Color color;
 
   @override
-  State<_PulseDot> createState() => _PulseDotState();
-}
-
-class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (BuildContext context, Widget? _) => Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(
-          color: widget.color,
-          shape: BoxShape.circle,
-          boxShadow: <BoxShadow>[
-            BoxShadow(color: widget.color.withValues(alpha: 0.3 + 0.5 * _c.value), blurRadius: 4 + 8 * _c.value),
-          ],
-        ),
+    return Container(
+      width: 10,
+      height: 10,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        boxShadow: <BoxShadow>[BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 8)],
       ),
     );
   }

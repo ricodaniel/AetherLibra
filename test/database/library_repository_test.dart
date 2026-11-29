@@ -1,7 +1,14 @@
 import 'package:aether_libra/features/library/domain/book_entity.dart';
 import 'package:aether_libra/features/library/domain/collection_entity.dart';
 import 'package:aether_libra/features/reader/domain/reader_entities.dart';
+import 'dart:io';
+
+import 'package:aether_libra/core/database/app_database.dart';
+import 'package:aether_libra/core/database/migrations.dart';
+import 'package:aether_libra/features/library/data/sqlite_library_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../helpers/test_env.dart';
 
@@ -118,5 +125,43 @@ void main() {
     final List<List<BookEntity>> emissions = await firstTwo;
     expect(emissions.first, isEmpty);
     expect(emissions.last, hasLength(1));
+  });
+
+  test('migración v1 → v2 conserva datos y activa la secuencia de cambios', () async {
+    final Directory dir = await Directory.systemTemp.createTemp('aether_mig_');
+    final String path = p.join(dir.path, 'old.db');
+    // Base de datos tal como la dejó la versión 1.0–1.1.
+    final Database v1 = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onCreate: (Database db, int v) => AppMigrations.migrate(db, from: 0, to: 1),
+      ),
+    );
+    await v1.insert('books', <String, Object?>{
+      'id': 'old',
+      'file_hash': 'f' * 64,
+      'title': 'Libro antiguo',
+      'file_path': '/x.pdf',
+      'format': 'pdf',
+      'current_page': 7,
+      'added_at': 1,
+      'updated_at': 1,
+    });
+    await v1.close();
+
+    final AppDatabase db = await AppDatabase.open(factory: databaseFactoryFfi, path: path);
+    try {
+      final SqliteLibraryRepository repo = SqliteLibraryRepository(db);
+      final BookEntity old = (await repo.getBook('old'))!;
+      expect(old.currentPage, 7, reason: 'los datos existentes se conservan');
+      final List<Map<String, Object?>> before = await db.query('SELECT value FROM sync_counter');
+      await repo.setFavorite('old', favorite: true);
+      final List<Map<String, Object?>> row = await db.query('SELECT sync_seq FROM books WHERE id = ?', <Object?>['old']);
+      expect((row.single['sync_seq'] as num).toInt(), greaterThan((before.single['value'] as num).toInt()));
+    } finally {
+      await db.close();
+      await dir.delete(recursive: true);
+    }
   });
 }

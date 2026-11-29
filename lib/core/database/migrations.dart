@@ -3,7 +3,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// Migraciones versionadas. Cada versión es una lista de sentencias que se
 /// ejecuta dentro de la transacción de apertura de sqflite (atómica).
 abstract final class AppMigrations {
-  static const int latestVersion = 1;
+  static const int latestVersion = 2;
 
   static const Map<int, List<String>> _steps = <int, List<String>>{
     1: <String>[
@@ -82,6 +82,49 @@ abstract final class AppMigrations {
         key TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
       )''',
+    ],
+    // v2 — Secuencia de cambios para AetherSync en vivo. Cada inserción o
+    // modificación sincronizable recibe un número creciente asignado por
+    // SQLite (independiente del reloj del dispositivo), lo que permite pedir
+    // "todo lo cambiado después de N" sin consultas completas ni bucles.
+    2: <String>[
+      'ALTER TABLE books ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE annotations ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0',
+      '''
+      CREATE TABLE sync_counter (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        value INTEGER NOT NULL
+      )''',
+      'INSERT INTO sync_counter (id, value) VALUES (1, 0)',
+      'CREATE INDEX idx_books_sync_seq ON books(sync_seq)',
+      'CREATE INDEX idx_annotations_sync_seq ON annotations(sync_seq)',
+      '''
+      CREATE TRIGGER trg_books_seq_ins AFTER INSERT ON books
+      BEGIN
+        UPDATE sync_counter SET value = value + 1 WHERE id = 1;
+        UPDATE books SET sync_seq = (SELECT value FROM sync_counter WHERE id = 1) WHERE id = NEW.id;
+      END''',
+      '''
+      CREATE TRIGGER trg_books_seq_upd AFTER UPDATE OF
+        title, author, total_pages, current_page, scroll_offset_y, zoom_level,
+        progress_percent, status, is_favorite, last_read_at, updated_at ON books
+      BEGIN
+        UPDATE sync_counter SET value = value + 1 WHERE id = 1;
+        UPDATE books SET sync_seq = (SELECT value FROM sync_counter WHERE id = 1) WHERE id = NEW.id;
+      END''',
+      '''
+      CREATE TRIGGER trg_annotations_seq_ins AFTER INSERT ON annotations
+      BEGIN
+        UPDATE sync_counter SET value = value + 1 WHERE id = 1;
+        UPDATE annotations SET sync_seq = (SELECT value FROM sync_counter WHERE id = 1) WHERE id = NEW.id;
+      END''',
+      '''
+      CREATE TRIGGER trg_annotations_seq_upd AFTER UPDATE OF
+        kind, page_number, selected_text, note_content, color_hex, is_deleted, updated_at ON annotations
+      BEGIN
+        UPDATE sync_counter SET value = value + 1 WHERE id = 1;
+        UPDATE annotations SET sync_seq = (SELECT value FROM sync_counter WHERE id = 1) WHERE id = NEW.id;
+      END''',
     ],
   };
 

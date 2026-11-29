@@ -175,18 +175,30 @@ void main() {
     test('el long-poll responde en cuanto el PC cambia (sin esperar el timeout)', () async {
       final (BookEntity onPc, BookEntity _) = await pairWithSharedBook();
       final AetherSyncClient client = AetherSyncClient(phone.sync);
-      final int since = DateTime.now().millisecondsSinceEpoch;
+      final PairingInfo info = PairingInfo(host: '127.0.0.1', port: port, token: token);
+      final int since = (await client.pullChanges(info, since: -1, waitSeconds: 0)).cursor;
       final Stopwatch sw = Stopwatch()..start();
-      final Future<({int serverNow, SyncManifest manifest})> pending = client.pullChanges(
-        PairingInfo(host: '127.0.0.1', port: port, token: token),
-        since: since,
-        waitSeconds: 20,
-      );
+      final Future<({int cursor, SyncManifest manifest})> pending =
+          client.pullChanges(info, since: since, waitSeconds: 20);
       await Future<void>.delayed(const Duration(milliseconds: 400));
       await pc.progress.savePosition(onPc.id, const ReadingPosition(page: 1, totalPages: 3, scrollOffsetY: 0.25));
-      final ({int serverNow, SyncManifest manifest}) r = await pending;
+      final ({int cursor, SyncManifest manifest}) r = await pending;
       expect(sw.elapsed.inSeconds, lessThan(5), reason: 'debe despertar con el cambio, no a los 20 s');
+      expect(r.cursor, greaterThan(since));
+      expect(r.manifest.books, hasLength(1), reason: 'sólo lo que cambió, no la biblioteca entera');
       expect(r.manifest.books.map((SyncBookRecord b) => b.fileHash), contains(onPc.fileHash));
+    });
+
+    test('sin cambios nuevos, el long-poll espera (no hay bucle de reenvíos)', () async {
+      await pairWithSharedBook();
+      final AetherSyncClient client = AetherSyncClient(phone.sync);
+      final PairingInfo info = PairingInfo(host: '127.0.0.1', port: port, token: token);
+      final int cursor = (await client.pullChanges(info, since: -1, waitSeconds: 0)).cursor;
+      final Stopwatch sw = Stopwatch()..start();
+      final ({int cursor, SyncManifest manifest}) r = await client.pullChanges(info, since: cursor, waitSeconds: 2);
+      expect(sw.elapsedMilliseconds, greaterThanOrEqualTo(1900), reason: 'debe esperar, no responder en bucle');
+      expect(r.manifest.books, isEmpty);
+      expect(r.manifest.annotations, isEmpty);
     });
 
     test('LiveSyncEngine propaga progreso en ambos sentidos automáticamente', () async {
@@ -220,6 +232,11 @@ void main() {
         );
         expect(phoneView.scrollOffsetY, closeTo(0.9, 1e-9));
         expect(engine.current.status, LiveStatus.live);
+
+        // Sin ecos: lo recibido del PC no vuelve al PC como un cambio nuevo.
+        final int pcSeq = (await pc.sync.changesSince(-1)).cursor;
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        expect((await pc.sync.changesSince(pcSeq)).manifest.books, isEmpty);
       } finally {
         await engine.dispose();
       }

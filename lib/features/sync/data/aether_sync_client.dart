@@ -215,9 +215,9 @@ final class AetherSyncClient {
 
   // ------------------------------------------------------------- En vivo
 
-  /// Long-poll de cambios del servidor posteriores a [since] (reloj del
-  /// servidor). [onClient] expone el cliente HTTP para poder cancelarlo.
-  Future<({int serverNow, SyncManifest manifest})> pullChanges(
+  /// Long-poll de cambios del servidor posteriores a la secuencia [since]
+  /// (`-1` = todo). [onClient] expone el cliente HTTP para poder cancelarlo.
+  Future<({int cursor, SyncManifest manifest})> pullChanges(
     PairingInfo info, {
     required int since,
     int waitSeconds = NetworkConstants.liveWaitSeconds,
@@ -234,7 +234,7 @@ final class AetherSyncClient {
       final HttpClientResponse res = await req.close().timeout(Duration(seconds: waitSeconds + 15));
       final Map<String, Object?> j = await _decode(res);
       return (
-        serverNow: (j['server_now'] as num).toInt(),
+        cursor: (j['cursor'] as num).toInt(),
         manifest: SyncManifest.fromJson(j['manifest'] as Map<String, Object?>),
       );
     } on SocketException catch (e) {

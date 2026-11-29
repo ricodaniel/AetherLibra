@@ -320,7 +320,7 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
                           style: TextStyle(fontSize: 12 * _fontScale, color: pal.foreground.withValues(alpha: 0.5), letterSpacing: 1),
                         ),
                         SizedBox(height: 18 * _fontScale),
-                        for (final ParsedBlock b in section.blocks) _block(b, body, pal, marks, maxImageH),
+                        ..._sectionBlocks(section, body, pal, marks, maxImageH),
                         if (section.blocks.isEmpty)
                           Text('(Sección vacía)', style: body.copyWith(color: pal.foreground.withValues(alpha: 0.4))),
                         const SizedBox(height: 40),
@@ -347,6 +347,33 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
         ),
       ),
     );
+  }
+
+  List<Widget>? _blocksCache;
+  Object? _blocksKey;
+
+  /// Bloques del capítulo memorizados: la búsqueda de subrayados en cada
+  /// párrafo sólo se repite si cambian capítulo, notas, tipografía o perfil.
+  List<Widget> _sectionBlocks(
+    ParsedSection section,
+    TextStyle body,
+    ReaderPalette pal,
+    List<AnnotationEntity> marks,
+    double maxImageH,
+  ) {
+    final Object key = Object.hashAll(<Object?>[
+      _section,
+      pal,
+      body.fontSize,
+      maxImageH.round(),
+      for (final AnnotationEntity a in marks) ...<Object>[a.id, a.updatedAt, a.colorHex],
+    ]);
+    final List<Widget>? cached = _blocksCache;
+    if (cached != null && key == _blocksKey) {
+      return cached;
+    }
+    _blocksKey = key;
+    return _blocksCache = <Widget>[for (final ParsedBlock b in section.blocks) _block(b, body, pal, marks, maxImageH)];
   }
 
   Widget _block(ParsedBlock b, TextStyle body, ReaderPalette pal, List<AnnotationEntity> marks, double maxImageH) {

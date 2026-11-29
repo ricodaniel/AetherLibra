@@ -2,8 +2,8 @@
 abstract final class NetworkConstants {
   static const int syncPort = 8765;
   static const String apiPrefix = '/api/v1';
-  static const String protocolVersion = '1.1.0';
-  static const String appVersion = '1.1.0';
+  static const String protocolVersion = '1.2.0';
+  static const String appVersion = '1.1.1';
 
   static const String tokenHeader = 'x-aether-token';
   static const String fileNameHeader = 'x-aether-file-name';
