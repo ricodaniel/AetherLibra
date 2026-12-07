@@ -23,9 +23,9 @@ Lector de libros 100 % offline para **Windows** y **Android**. El celular y el P
 |---|---|
 | ![Notas](docs/screenshots/pc-notas.png) | ![AetherSync](docs/screenshots/pc-aethersync.png) |
 
-| Celular: inicio | Celular: lector |
-|---|---|
-| <img src="docs/screenshots/movil-inicio.png" width="300"> | <img src="docs/screenshots/movil-lector.png" width="300"> |
+| Celular: inicio | Celular: subrayados en varios colores | Celular: los mismos subrayados del PC |
+|---|---|---|
+| <img src="docs/screenshots/movil-inicio.png" width="260"> | <img src="docs/screenshots/movil-lector.png" width="260"> | <img src="docs/screenshots/movil-notas.png" width="260"> |
 
 > El QR, el código de emparejamiento y la IP están ocultos en las capturas.
 
