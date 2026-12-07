@@ -4,6 +4,13 @@ Lector de libros 100 % offline para **Windows** y **Android**. El celular y el P
 
 ![Inicio en el PC](docs/screenshots/pc-inicio.png)
 
+## Descargar
+
+La última versión está en [Releases](https://github.com/ricodaniel/AetherLibra/releases/latest):
+
+- **Windows:** [AetherLibra-1.1.6-Windows.zip](https://github.com/ricodaniel/AetherLibra/releases/download/v1.1.6/AetherLibra-1.1.6-Windows.zip). Descomprímelo y abre `AetherLibra.exe`.
+- **Android:** [AetherLibra-1.1.6.apk](https://github.com/ricodaniel/AetherLibra/releases/download/v1.1.6/AetherLibra-1.1.6.apk). Para instalarlo, permite "orígenes desconocidos". Está firmado con una clave de depuración, no viene de Google Play.
+
 ## Funciones
 
 - **Formatos:** PDF, EPUB, TXT, Markdown, CBZ y esos mismos formatos dentro de un ZIP.
