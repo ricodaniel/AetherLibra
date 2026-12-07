@@ -164,4 +164,54 @@ void main() {
       await dir.delete(recursive: true);
     }
   });
+
+  test('índice de clave primaria dañado: se repara al abrir y las escrituras por id vuelven a funcionar', () async {
+    final Directory dir = await Directory.systemTemp.createTemp('aether_idx_');
+    final String path = p.join(dir.path, 'roto.db');
+    try {
+      // 1) Base de datos normal con tres libros.
+      final AppDatabase first = await AppDatabase.open(factory: databaseFactoryFfi, path: path);
+      final SqliteLibraryRepository r1 = SqliteLibraryRepository(first);
+      for (final String id in <String>['a', 'b', 'c']) {
+        await r1.upsertBook(_book(id, id * 2, title: 'Título $id'));
+      }
+      // 2) Mismo daño que en el PC del usuario: el índice de `books.id` apunta
+      //    a un árbol vacío ("row N missing from index sqlite_autoindex_books_1").
+      await first.raw.execute('CREATE TABLE _vacia (k TEXT PRIMARY KEY)');
+      Future<int> rootOf(String index) async => (await first.raw
+              .rawQuery('SELECT rootpage FROM sqlite_master WHERE name = ?', <Object?>[index]))
+          .single['rootpage']! as int;
+      final int emptyRoot = await rootOf('sqlite_autoindex__vacia_1');
+      final int booksRoot = await rootOf('sqlite_autoindex_books_1');
+      // Se intercambian los árboles: ninguna página queda huérfana ni compartida,
+      // solo los índices dejan de corresponder a sus tablas.
+      await first.raw.execute('PRAGMA writable_schema = ON');
+      await first.raw.rawUpdate(
+          "UPDATE sqlite_master SET rootpage = ? WHERE name = 'sqlite_autoindex_books_1'", <Object?>[emptyRoot]);
+      await first.raw.rawUpdate(
+          "UPDATE sqlite_master SET rootpage = ? WHERE name = 'sqlite_autoindex__vacia_1'", <Object?>[booksRoot]);
+      await first.raw.execute('PRAGMA writable_schema = OFF');
+      await first.close();
+
+      // Sin reparar, buscar por id no encuentra nada aunque la fila existe.
+      final Database broken = await databaseFactoryFfi.openDatabase(path);
+      expect(await broken.rawQuery("SELECT 1 FROM books WHERE id = 'a'"), isEmpty, reason: 'el daño está reproducido');
+      expect(await broken.rawQuery('PRAGMA integrity_check'), isNot(<Map<String, Object?>>[<String, Object?>{'integrity_check': 'ok'}]));
+      await broken.close();
+
+      // 3) AppDatabase.open repara y todo vuelve a funcionar.
+      final AppDatabase db = await AppDatabase.open(factory: databaseFactoryFfi, path: path);
+      try {
+        expect(await db.query('PRAGMA integrity_check'), <Map<String, Object?>>[<String, Object?>{'integrity_check': 'ok'}]);
+        final SqliteLibraryRepository repo = SqliteLibraryRepository(db);
+        await repo.updateMetadata('a', title: 'Las 48 leyes del poder');
+        expect((await repo.getBook('a'))?.title, 'Las 48 leyes del poder');
+        expect(await repo.getBooks(), hasLength(3), reason: 'no se pierden datos');
+      } finally {
+        await db.close();
+      }
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
 }

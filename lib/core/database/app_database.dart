@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../errors/error_handler.dart';
 import '../errors/failures.dart';
 import 'migrations.dart';
 
@@ -55,9 +56,41 @@ final class AppDatabase {
       if (path != inMemoryDatabasePath) {
         await db.rawQuery('PRAGMA journal_mode = WAL');
       }
+      await repairIndexesIfNeeded(db);
       return AppDatabase._(db);
     } on Object catch (e) {
       throw StorageFailure('No se pudo abrir la base de datos', e);
+    }
+  }
+
+  /// Verifica la base de datos al abrirla y reconstruye los índices dañados.
+  ///
+  /// Un índice desincronizado con su tabla (p. ej. "row 1 missing from index
+  /// sqlite_autoindex_books_1") hace que toda consulta `WHERE id = ?` no
+  /// encuentre filas que sí existen: los cambios de título, favorito o estado
+  /// se perdían en silencio y los subrayados fallaban la comprobación de la
+  /// clave foránea. `REINDEX` reconstruye los índices a partir de las tablas
+  /// sin tocar los datos. Devuelve los problemas encontrados (vacío si no hubo).
+  static Future<List<String>> repairIndexesIfNeeded(DatabaseExecutor db) async {
+    List<String> problems(List<Map<String, Object?>> rows) => <String>[
+          for (final Map<String, Object?> r in rows)
+            if (r.values.first?.toString() != 'ok') '${r.values.first}',
+        ];
+    try {
+      final List<String> found = problems(await db.rawQuery('PRAGMA integrity_check(50)'));
+      if (found.isEmpty) {
+        return found;
+      }
+      await db.execute('REINDEX');
+      final List<String> left = problems(await db.rawQuery('PRAGMA integrity_check(50)'));
+      GlobalErrorHandler.instance.record(StorageFailure(left.isEmpty
+          ? 'Base de datos reparada: se reconstruyeron los índices (${found.length} problema(s))'
+          : 'La base de datos sigue con problemas tras REINDEX: ${left.take(3).join('; ')}'));
+      return found;
+    } on Object catch (e, st) {
+      // Nunca impedir que la app abra por la verificación.
+      GlobalErrorHandler.instance.record(e, st);
+      return const <String>[];
     }
   }
 

@@ -125,7 +125,14 @@ abstract final class TitleCleaner {
     if (raw == null) {
       return null;
     }
-    final String a = raw.replaceAll(RegExp(r'[\x00-\x1F]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    String a = raw.replaceAll(RegExp(r'[\x00-\x1F]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    // "Robert Greene -21a ed.- ISBN 978-950-08-3768-2" → "Robert Greene"
+    a = a
+        .replaceAll(RegExp(r'\bISBN[\s:‐-]*[\dXx‐-]{9,}', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'-?\s*\b\d+\s*[ªºa]?\s*ed(\.|ici[oó]n)?\s*-?', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r'^[\s,;:\-–—]+|[\s,;:\-–—]+$'), '')
+        .trim();
     const Set<String> generic = <String>{'unknown', 'desconocido', 'admin', 'administrator', 'user', 'usuario', 'author'};
     if (a.length < 2 || a.length > 120 || generic.contains(a.toLowerCase())) {
       return null;

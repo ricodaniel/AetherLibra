@@ -1,0 +1,43 @@
+AetherLibra — Licencia propietaria
+Copyright (c) 2026 ricodaniel (https://github.com/ricodaniel). Todos los derechos reservados.
+
+Este repositorio es público únicamente para que su código pueda consultarse
+como muestra de trabajo (portafolio). Que sea visible NO lo convierte en
+software libre ni de código abierto.
+
+Sin el permiso previo y por escrito del titular de los derechos, queda
+PROHIBIDO, total o parcialmente y por cualquier medio:
+
+  1. Copiar, reproducir o descargar el código fuente para reutilizarlo.
+  2. Modificarlo, adaptarlo, traducirlo o crear obras derivadas.
+  3. Distribuirlo, publicarlo, sublicenciarlo, venderlo o alquilarlo.
+  4. Compilarlo, ejecutarlo o desplegarlo con fines comerciales o públicos.
+  5. Usar el nombre "AetherLibra", su diseño visual o sus capturas de pantalla
+     para identificar otro producto.
+  6. Usarlo, total o parcialmente, para entrenar o evaluar sistemas de
+     inteligencia artificial.
+
+Únicamente se permite ver el código en GitHub y crear un "fork" en la propia
+plataforma en la medida en que lo exijan los Términos de Servicio de GitHub,
+sin que ello conceda ningún otro derecho de uso.
+
+Para solicitar permisos, abre un "issue" en el repositorio o contacta al
+titular a través de su perfil de GitHub.
+
+EL SOFTWARE SE PROPORCIONA "TAL CUAL", SIN GARANTÍA DE NINGÚN TIPO, EXPRESA O
+IMPLÍCITA. EN NINGÚN CASO EL TITULAR SERÁ RESPONSABLE DE NINGÚN DAÑO DERIVADO
+DEL USO O LA IMPOSIBILIDAD DE USO DEL SOFTWARE.
+
+---------------------------------------------------------------------------
+
+AetherLibra — Proprietary License
+Copyright (c) 2026 ricodaniel. All rights reserved.
+
+This repository is public for viewing purposes only. No license is granted to
+copy, modify, distribute, sublicense, sell, compile for distribution, or use
+this source code, in whole or in part, or to use it to train AI systems,
+without prior written permission from the copyright holder. Viewing and
+forking on GitHub are permitted only to the extent required by GitHub's Terms
+of Service. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+Third-party packages used by this project keep their own licenses.

@@ -54,6 +54,15 @@ void main() {
     });
   });
 
+  test('autor de metadatos sin edición ni ISBN', () {
+    expect(
+      TitleCleaner.authorFromMetadata('Robert Greene y Joos Elffers -21a ed.- ISBN 978-950-08-3768-2'),
+      'Robert Greene y Joos Elffers',
+    );
+    expect(TitleCleaner.authorFromMetadata('Jane Austen'), 'Jane Austen');
+    expect(TitleCleaner.authorFromMetadata('ISBN 978-950-08-3768-2'), isNull);
+  });
+
   test('reconoce el título que generaba la versión anterior', () {
     expect(TitleCleaner.previousFromFileName('pdlibros-48leyesdelpoder-240410142145-3bbbcbea.pdf'), '48 Leyesdelpoder');
   });

@@ -21,8 +21,10 @@ final class BookTitleService {
   final LibraryRepository _repo;
   final ZipContainerLoader _loader;
 
-  /// v2: sólo el nombre del libro (sin autor, códigos ni "Capítulo 1").
-  static const String _doneKey = 'titles_refined_v2';
+  /// v3: sólo el nombre del libro (sin autor, códigos ni "Capítulo 1"). La v2
+  /// se marcaba como hecha aunque un índice dañado impedía guardar; con la
+  /// reparación al abrir la base de datos se vuelve a ejecutar una vez.
+  static const String _doneKey = 'titles_refined_v3';
 
   String _fileName(BookEntity b) => p.basename(b.archiveInternalPath ?? b.filePath);
 
