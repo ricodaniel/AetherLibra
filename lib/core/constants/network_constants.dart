@@ -14,7 +14,7 @@ abstract final class NetworkConstants {
 
   static const String apiPrefix = '/api/v1';
   static const String protocolVersion = '1.2.0';
-  static const String appVersion = '1.1.5';
+  static const String appVersion = '1.1.6';
 
   static const String tokenHeader = 'x-aether-token';
   static const String fileNameHeader = 'x-aether-file-name';

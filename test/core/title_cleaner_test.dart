@@ -1,3 +1,4 @@
+import 'package:aether_libra/features/library/data/book_title_service.dart';
 import 'package:aether_libra/features/library/domain/title_cleaner.dart';
 import 'package:test/test.dart';
 
@@ -61,6 +62,14 @@ void main() {
     );
     expect(TitleCleaner.authorFromMetadata('Jane Austen'), 'Jane Austen');
     expect(TitleCleaner.authorFromMetadata('ISBN 978-950-08-3768-2'), isNull);
+    // Autor ya guardado por una versión anterior: se limpia aunque el título
+    // ya esté bien; uno limpio (o vacío) no se toca.
+    expect(
+      BookTitleService.cleanedStoredAuthor('Robert Greene y Joos Elffers -21a ed.- ISBN 978-950-08-3768-2'),
+      'Robert Greene y Joos Elffers',
+    );
+    expect(BookTitleService.cleanedStoredAuthor('Jane Austen'), isNull);
+    expect(BookTitleService.cleanedStoredAuthor(''), isNull);
   });
 
   test('reconoce el título que generaba la versión anterior', () {

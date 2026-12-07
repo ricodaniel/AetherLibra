@@ -21,10 +21,11 @@ final class BookTitleService {
   final LibraryRepository _repo;
   final ZipContainerLoader _loader;
 
-  /// v3: sólo el nombre del libro (sin autor, códigos ni "Capítulo 1"). La v2
-  /// se marcaba como hecha aunque un índice dañado impedía guardar; con la
+  /// v4: sólo el nombre del libro (sin autor, códigos ni "Capítulo 1") y el
+  /// autor sin edición ni ISBN aunque el título ya estuviera limpio. La v2 se
+  /// marcaba como hecha aunque un índice dañado impedía guardar; con la
   /// reparación al abrir la base de datos se vuelve a ejecutar una vez.
-  static const String _doneKey = 'titles_refined_v3';
+  static const String _doneKey = 'titles_refined_v4';
 
   String _fileName(BookEntity b) => p.basename(b.archiveInternalPath ?? b.filePath);
 
@@ -43,9 +44,25 @@ final class BookTitleService {
         TitleCleaner.isSectionTitle(b.title);
   }
 
+  /// Autor guardado con restos de los metadatos ("-21a ed.- ISBN …"): devuelve
+  /// la versión limpia, o null si no hay nada que limpiar.
+  static String? cleanedStoredAuthor(String stored) {
+    if (stored.isEmpty) {
+      return null;
+    }
+    final String? clean = TitleCleaner.authorFromMetadata(stored);
+    return clean == null || clean.isEmpty || clean == stored ? null : clean;
+  }
+
   /// Busca el nombre limpio de [b] y lo guarda si procede.
   Future<void> refine(BookEntity b) async {
     if (!isAutomatic(b)) {
+      // El título ya es bueno (o lo editó el usuario), pero el autor puede
+      // venir sucio de los metadatos de una versión anterior.
+      final String? clean = cleanedStoredAuthor(b.author);
+      if (clean != null) {
+        await _repo.updateMetadata(b.id, author: clean);
+      }
       return;
     }
     final String name = _fileName(b);
@@ -81,9 +98,9 @@ final class BookTitleService {
     final String title = TitleCleaner.fromMetadata(metaTitle, fileName: name, author: author) ??
         TitleCleaner.fromFileName(name, knownAuthor: author);
     final bool newTitle = title != b.title;
-    final bool newAuthor = author != null && b.author.isEmpty;
-    if (newTitle || newAuthor) {
-      await _repo.updateMetadata(b.id, title: newTitle ? title : null, author: newAuthor ? author : null);
+    final String? newAuthor = b.author.isEmpty ? author : cleanedStoredAuthor(b.author);
+    if (newTitle || newAuthor != null) {
+      await _repo.updateMetadata(b.id, title: newTitle ? title : null, author: newAuthor);
     }
   }
 
