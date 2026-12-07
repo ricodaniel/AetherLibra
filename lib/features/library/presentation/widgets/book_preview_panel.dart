@@ -73,7 +73,15 @@ class BookPreviewPanel extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 22),
-            Text(book.title, style: t.headlineSmall, textAlign: TextAlign.center),
+            Text(
+              book.title,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: MediaQuery.sizeOf(context).shortestSide < 600
+                  ? t.titleLarge?.copyWith(fontSize: 18, height: 1.25)
+                  : t.headlineSmall,
+              textAlign: TextAlign.center,
+            ),
             if (book.author.isNotEmpty) ...<Widget>[
               const SizedBox(height: 4),
               Text(book.author, style: t.bodyMedium?.copyWith(color: AetherColors.textSecondary), textAlign: TextAlign.center),

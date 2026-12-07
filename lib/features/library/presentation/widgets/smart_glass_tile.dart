@@ -52,6 +52,7 @@ class _SmartGlassTileState extends ConsumerState<SmartGlassTile> {
     final Color accent = statusColor(b);
     final bool lit = b.status != ReadingStatus.unread || b.isFavorite;
     final TextTheme t = Theme.of(context).textTheme;
+    final bool phone = MediaQuery.sizeOf(context).shortestSide < 600;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -99,7 +100,7 @@ class _SmartGlassTileState extends ConsumerState<SmartGlassTile> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(b.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.titleMedium?.copyWith(height: 1.2)),
+                        Text(b.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.titleMedium?.copyWith(height: 1.2, fontSize: phone ? 14 : null)),
                         if (b.author.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
@@ -179,6 +180,8 @@ class BookQuickMenu extends ConsumerWidget {
             await LibraryActions.setStatus(ref, book, ReadingStatus.reading);
           case 'reset':
             await LibraryActions.setStatus(ref, book, ReadingStatus.unread);
+          case 'edit':
+            await LibraryActions.editDetails(context, ref, book);
           case 'collections':
             await LibraryActions.manageCollections(context, ref, book);
           case 'xlsx':
@@ -196,6 +199,7 @@ class BookQuickMenu extends ConsumerWidget {
         else
           const PopupMenuItem<String>(value: 'reading', child: _MenuRow(Icons.auto_stories_rounded, 'Marcar como leyendo')),
         const PopupMenuItem<String>(value: 'reset', child: _MenuRow(Icons.restart_alt_rounded, 'Reiniciar progreso')),
+        const PopupMenuItem<String>(value: 'edit', child: _MenuRow(Icons.edit_outlined, 'Editar título y autor')),
         const PopupMenuItem<String>(value: 'collections', child: _MenuRow(Icons.folder_special_outlined, 'Colecciones…')),
         const PopupMenuDivider(),
         const PopupMenuItem<String>(value: 'xlsx', child: _MenuRow(Icons.grid_on_rounded, 'Exportar a Excel (.xlsx)')),

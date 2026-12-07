@@ -13,16 +13,20 @@ import '../../../core/isolates/color_worker.dart';
 import '../../../core/isolates/document_parser_worker.dart';
 import '../domain/book_entity.dart';
 import '../domain/library_repository.dart';
+import 'book_title_service.dart';
 import 'zip_container_loader.dart';
 
 /// Genera portadas + color dominante + número de páginas en segundo plano, y
 /// mantiene la caché de portadas en disco acotada (política LRU por mtime).
 final class CoverService {
-  CoverService(this._env, this._repo, this._loader);
+  CoverService(this._env, this._repo, this._loader, [this._titles]);
 
   final AppEnvironment _env;
   final LibraryRepository _repo;
   final ZipContainerLoader _loader;
+
+  /// Mejora el título (metadatos PDF/EPUB/MD) tras analizar el documento.
+  final BookTitleService? _titles;
 
   static const int coverWidth = 420;
   static const int maxCacheBytes = 160 * 1024 * 1024;
@@ -73,6 +77,10 @@ final class CoverService {
         case BookFormat.txt:
         case BookFormat.md:
           await _textual(book);
+      }
+      final BookEntity? fresh = await _repo.getBook(book.id);
+      if (fresh != null) {
+        await _titles?.refine(fresh);
       }
     } on Object catch (e, st) {
       GlobalErrorHandler.instance.record(e, st);

@@ -214,41 +214,67 @@ class _ZenReaderScreenState extends ConsumerState<ZenReaderScreen> {
     _toast('Página marcada');
   }
 
-  Future<void> _annotate(String text, {required bool asNote}) async {
+  /// Guarda el subrayado/nota en la base de datos local. Cada fragmento va
+  /// en la página donde está su texto, así se vuelve a pintar al reabrir el
+  /// libro y viaja al otro dispositivo por AetherSync (las anotaciones se
+  /// sincronizan en vivo con su página y su color).
+  Future<void> _annotate(List<SelectedPassage> passages, {required bool asNote}) async {
     final BookEntity? b = _book;
     if (b == null) {
       return;
     }
+    final List<SelectedPassage> parts =
+        passages.where((SelectedPassage p) => p.text.trim().isNotEmpty).toList(growable: false);
     String note = '';
     if (asNote) {
-      final String? res = await showNoteEditor(context, quoted: text);
-      if (res == null || (res.isEmpty && text.isEmpty)) {
+      final String quoted = parts.map((SelectedPassage p) => p.text).join(' ');
+      final String? res = await showNoteEditor(context, quoted: quoted);
+      if (res == null || (res.isEmpty && quoted.isEmpty)) {
         return;
       }
       note = res;
-    } else if (text.isEmpty) {
-      _toast('Selecciona primero el texto a subrayar');
+    } else if (parts.isEmpty) {
+      _toast('Mantén pulsado el texto para seleccionarlo y elige "Subrayar"');
       return;
     }
     final DateTime now = DateTime.now();
-    final Color color = AetherColors.highlightPalette[ref.read(highlightColorProvider)];
-    await ref.read(annotationRepositoryProvider).upsert(AnnotationEntity(
-          id: const Uuid().v4(),
-          bookId: b.id,
-          pageNumber: _page,
-          kind: asNote ? AnnotationKind.note : AnnotationKind.highlight,
-          selectedText: text,
-          noteContent: note,
-          colorHex: colorToHex(color),
-          createdAt: now,
-          updatedAt: now,
-        ));
+    final String color = colorToHex(AetherColors.highlightPalette[ref.read(highlightColorProvider)]);
+    final AnnotationRepository repo = ref.read(annotationRepositoryProvider);
+    if (parts.isEmpty) {
+      // Nota suelta sin texto seleccionado: en la página actual.
+      await repo.upsert(AnnotationEntity(
+        id: const Uuid().v4(),
+        bookId: b.id,
+        pageNumber: _page,
+        kind: AnnotationKind.note,
+        noteContent: note,
+        colorHex: color,
+        createdAt: now,
+        updatedAt: now,
+      ));
+    }
+    for (int i = 0; i < parts.length; i++) {
+      // Una nota que cruza páginas: el texto de la nota va en el primer
+      // fragmento y el resto queda subrayado con el mismo color.
+      final bool isNote = asNote && i == 0;
+      await repo.upsert(AnnotationEntity(
+        id: const Uuid().v4(),
+        bookId: b.id,
+        pageNumber: parts[i].page,
+        kind: isNote ? AnnotationKind.note : AnnotationKind.highlight,
+        selectedText: parts[i].text,
+        noteContent: isNote ? note : '',
+        colorHex: color,
+        createdAt: now,
+        updatedAt: now,
+      ));
+    }
     _toast(asNote ? 'Nota guardada' : 'Subrayado guardado');
   }
 
-  Future<void> _highlightSelection() async => _annotate(await _handle.selectedText() ?? '', asNote: false);
+  Future<void> _highlightSelection() async => _annotate(await _handle.selectedPassages(), asNote: false);
 
-  Future<void> _noteSelection() async => _annotate(await _handle.selectedText() ?? '', asNote: true);
+  Future<void> _noteSelection() async => _annotate(await _handle.selectedPassages(), asNote: true);
 
   Future<void> _toggleTts() async {
     if (!_handle.supportsText) {
@@ -345,7 +371,7 @@ class _ZenReaderScreenState extends ConsumerState<ZenReaderScreen> {
         onPosition: _onPosition,
         onTap: _onTap,
         annotations: annotations,
-        onAnnotateSelection: (String t, {required bool asNote}) => unawaited(_annotate(t, asNote: asNote)),
+        onAnnotateSelection: (List<SelectedPassage> p, {required bool asNote}) => unawaited(_annotate(p, asNote: asNote)),
       );
       // El motor sólo se reconstruye si cambian el perfil cromático o las
       // anotaciones. Mostrar el HUD, mover el brillo o el TTS reutilizan la

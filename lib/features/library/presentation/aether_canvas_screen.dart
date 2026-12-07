@@ -47,6 +47,8 @@ class _AetherCanvasScreenState extends ConsumerState<AetherCanvasScreen> {
   Future<void> _startServices() async {
     // LRU de portadas al arrancar (isolate).
     unawaited(ref.read(coverServiceProvider).enforceCacheBudget());
+    // Una sola vez: títulos legibles para los libros importados antes.
+    unawaited(ref.read(titleServiceProvider).refreshLibraryOnce(ref.read(settingsProvider)));
     if (Platform.isAndroid) {
       // Celular emparejado: sincronización en vivo con el PC desde el arranque.
       unawaited(ref.read(liveSyncProvider.notifier).startIfPaired());

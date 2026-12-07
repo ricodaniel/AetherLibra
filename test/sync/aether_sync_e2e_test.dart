@@ -241,5 +241,72 @@ void main() {
         await engine.dispose();
       }
     });
+
+    test('LiveSyncEngine sincroniza subrayados (página y color) y sus borrados en ambos sentidos', () async {
+      final (BookEntity onPc, BookEntity onPhone) = await pairWithSharedBook();
+      final LiveSyncEngine engine = LiveSyncEngine(
+        service: phone.sync,
+        client: AetherSyncClient(phone.sync),
+        settings: phone.env.settings,
+        dbChanges: phone.env.database.changes,
+        pushDebounce: const Duration(milliseconds: 150),
+        waitSeconds: 5,
+      );
+      await engine.start(PairingInfo(host: '127.0.0.1', port: port, token: token, name: 'PC'));
+      try {
+        // Subrayado hecho en el celular → aparece en el PC.
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final DateTime t1 = DateTime.now();
+        await phone.annotations.upsert(AnnotationEntity(
+          id: 'hl-phone',
+          bookId: onPhone.id,
+          pageNumber: 1,
+          kind: AnnotationKind.highlight,
+          selectedText: 'Texto compartido.',
+          colorHex: '#5BE3B0',
+          createdAt: t1,
+          updatedAt: t1,
+        ));
+        final List<AnnotationEntity> onPcAnns = await eventually(
+          () => pc.annotations.getForBook(onPc.id),
+          (List<AnnotationEntity> l) => l.any((AnnotationEntity a) => a.id == 'hl-phone'),
+        );
+        final AnnotationEntity got = onPcAnns.singleWhere((AnnotationEntity a) => a.id == 'hl-phone');
+        expect(got.pageNumber, 1);
+        expect(got.colorHex, '#5BE3B0');
+        expect(got.kind, AnnotationKind.highlight);
+        expect(got.selectedText, 'Texto compartido.');
+
+        // Subrayado hecho en el PC → aparece en el celular.
+        final DateTime t2 = DateTime.now();
+        await pc.annotations.upsert(AnnotationEntity(
+          id: 'hl-pc',
+          bookId: onPc.id,
+          pageNumber: 2,
+          kind: AnnotationKind.highlight,
+          selectedText: 'compartido',
+          colorHex: '#FF8FA3',
+          createdAt: t2,
+          updatedAt: t2,
+        ));
+        final List<AnnotationEntity> onPhoneAnns = await eventually(
+          () => phone.annotations.getForBook(onPhone.id),
+          (List<AnnotationEntity> l) => l.any((AnnotationEntity a) => a.id == 'hl-pc'),
+        );
+        expect(onPhoneAnns.singleWhere((AnnotationEntity a) => a.id == 'hl-pc').pageNumber, 2);
+
+        // Borrar en el celular también lo borra en el PC (no "resucita").
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await phone.annotations.softDelete('hl-pc');
+        final List<AnnotationEntity> afterDelete = await eventually(
+          () => pc.annotations.getForBook(onPc.id),
+          (List<AnnotationEntity> l) => l.every((AnnotationEntity a) => a.id != 'hl-pc'),
+        );
+        expect(afterDelete.map((AnnotationEntity a) => a.id), isNot(contains('hl-pc')));
+        expect(afterDelete.map((AnnotationEntity a) => a.id), contains('hl-phone'));
+      } finally {
+        await engine.dispose();
+      }
+    });
   });
 }

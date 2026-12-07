@@ -56,11 +56,22 @@ final class AetherSyncClient {
     try {
       final HttpClientRequest req = await http.getUrl(_uri(info, '/health'));
       final HttpClientResponse res = await req.close().timeout(NetworkConstants.requestTimeout);
-      return await _decode(res);
+      final Map<String, Object?> j = await _decode(res);
+      if (j['device_id'] is! String || j['protocol'] is! String) {
+        throw const FormatException('Respuesta ajena a AetherSync');
+      }
+      return j;
     } on SocketException catch (e) {
-      throw SyncFailure('No se pudo conectar con ${info.host}:${info.port}', e);
+      throw SyncFailure(
+          'No se pudo conectar con ${info.host}:${info.port}. Comprueba que el celular y el PC estén '
+          'en la misma red Wi-Fi y que el Firewall de Windows permita AetherSync.',
+          e);
     } on TimeoutException catch (e) {
-      throw SyncFailure('El servidor no respondió a tiempo', e);
+      throw SyncFailure('El PC no respondió a tiempo. Revisa el Firewall de Windows en el PC.', e);
+    } on HttpException catch (e) {
+      throw SyncFailure(_foreign(info), e);
+    } on FormatException catch (e) {
+      throw SyncFailure(_foreign(info), e);
     } finally {
       http.close(force: true);
     }
@@ -205,6 +216,9 @@ final class AetherSyncClient {
     final HttpClientResponse res = await req.close().timeout(const Duration(minutes: 5));
     await _decode(res);
   }
+
+  static String _foreign(PairingInfo info) => 'En ${info.host}:${info.port} responde otro programa, no AetherLibra. '
+      'Actualiza AetherLibra en el PC y vuelve a escanear el QR.';
 
   Uri _uri(PairingInfo info, String path) =>
       info.baseUri.replace(path: '${NetworkConstants.apiPrefix}$path');

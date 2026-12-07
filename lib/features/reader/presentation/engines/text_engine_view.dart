@@ -168,9 +168,9 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
       page >= 0 && page < _sections.length ? _sections[page].plainText : '';
 
   @override
-  Future<String?> selectedText() async {
+  Future<List<SelectedPassage>> selectedPassages() async {
     final String? s = _selected?.trim();
-    return (s == null || s.isEmpty) ? null : s;
+    return (s == null || s.isEmpty) ? const <SelectedPassage>[] : <SelectedPassage>[(page: _section, text: s)];
   }
 
   @override
@@ -281,19 +281,19 @@ class _TextEngineViewState extends State<TextEngineView> implements ReaderEngine
                   ContextMenuButtonItem(
                     label: 'Subrayar',
                     onPressed: () {
-                      final String? s = _selected;
+                      final String? s = _selected?.trim();
                       state.hideToolbar();
-                      if (s != null && s.trim().isNotEmpty) {
-                        _c.onAnnotateSelection(s.trim(), asNote: false);
+                      if (s != null && s.isNotEmpty) {
+                        _c.onAnnotateSelection(<SelectedPassage>[(page: _section, text: s)], asNote: false);
                       }
                     },
                   ),
                   ContextMenuButtonItem(
                     label: 'Nota',
                     onPressed: () {
-                      final String? s = _selected;
+                      final String s = (_selected ?? '').trim();
                       state.hideToolbar();
-                      _c.onAnnotateSelection((s ?? '').trim(), asNote: true);
+                      _c.onAnnotateSelection(<SelectedPassage>[(page: _section, text: s)], asNote: true);
                     },
                   ),
                 ],

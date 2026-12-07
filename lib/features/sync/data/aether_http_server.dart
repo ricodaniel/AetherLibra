@@ -24,7 +24,7 @@ final class SyncServerEvent {
   final bool isError;
 }
 
-/// Nodo servidor AetherSync (Shelf) sobre la LAN, puerto 8765.
+/// Nodo servidor AetherSync (Shelf) sobre la LAN (puerto 47615 o reserva).
 ///
 /// Seguridad:
 /// * Token efímero obligatorio (comparación en tiempo constante) salvo
@@ -64,6 +64,45 @@ final class AetherHttpServer {
       ..autoCompress = false
       ..idleTimeout = const Duration(seconds: 60);
     _log('Servidor AetherSync activo en el puerto $port');
+  }
+
+  /// Comprueba que quien responde en `host:port` es **este** servidor.
+  ///
+  /// En Windows, otro programa enlazado a la IP concreta (p. ej.
+  /// `192.168.1.6:8765`) tiene prioridad sobre nuestro enlace a `0.0.0.0`:
+  /// el `bind` funciona pero el celular acabaría hablando con el otro
+  /// programa. Devuelve `false` si responde otro, `null` si no se pudo
+  /// comprobar (sin respuesta: se da por bueno).
+  Future<bool?> answersOn(String host) async {
+    final HttpClient http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final HttpClientRequest req =
+          await http.getUrl(Uri(scheme: 'http', host: host, port: port, path: '${NetworkConstants.apiPrefix}/health'));
+      final HttpClientResponse res = await req.close().timeout(const Duration(seconds: 4));
+      final String text = await utf8.decodeStream(res).timeout(const Duration(seconds: 4));
+      if (res.statusCode != 200) {
+        return false;
+      }
+      final Object? j = jsonDecode(text);
+      return j is Map<String, Object?> && j['device_id'] == _service.deviceId;
+    } on SocketException catch (e) {
+      // Conexión cortada por el otro extremo → respondió otro programa.
+      // Cualquier otro fallo de socket no permite concluir nada.
+      return _isReset(e) ? false : null;
+    } on TimeoutException {
+      return null;
+    } on Object {
+      // Cabeceras inválidas, conexión cortada, JSON ajeno → es otro programa.
+      return false;
+    } finally {
+      http.close(force: true);
+    }
+  }
+
+  static bool _isReset(SocketException e) {
+    final int? code = e.osError?.errorCode;
+    // 10053/10054 = WSAECONNABORTED/WSAECONNRESET (Windows), 104 = ECONNRESET.
+    return code == 10053 || code == 10054 || code == 104;
   }
 
   Future<void> stop() async {

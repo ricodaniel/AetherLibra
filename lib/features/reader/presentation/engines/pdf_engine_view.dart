@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -309,13 +310,48 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
   }
 
   @override
-  Future<String?> selectedText() async {
+  Future<List<SelectedPassage>> selectedPassages() async {
     final PdfTextSelection? s = _selection;
     if (s == null || !s.hasSelectedText) {
-      return null;
+      return const <SelectedPassage>[];
     }
-    final String text = await s.getSelectedText();
-    return text.trim().isEmpty ? null : text.trim();
+    return _passagesOf(await s.getSelectedTextRanges());
+  }
+
+  /// Agrupa la selección por página: cada subrayado se guarda en la página
+  /// donde está el texto (no en la que ocupa la parte alta de la pantalla).
+  static List<SelectedPassage> _passagesOf(List<PdfPageTextRange> ranges) {
+    final Map<int, StringBuffer> byPage = <int, StringBuffer>{};
+    for (final PdfPageTextRange r in ranges) {
+      byPage.putIfAbsent(r.pageNumber - 1, StringBuffer.new).write(r.text);
+    }
+    final List<int> pages = byPage.keys.toList()..sort();
+    return <SelectedPassage>[
+      for (final int p in pages)
+        if (byPage[p].toString().trim().isNotEmpty) (page: p, text: byPage[p].toString().trim()),
+    ];
+  }
+
+  /// Botones "Subrayar" y "Nota" en el menú de selección del PDF. En el
+  /// celular es la única forma fiable: tocar la pantalla para abrir el HUD
+  /// borraba la selección antes de poder subrayarla.
+  void _addAnnotateItems(PdfViewerContextMenuBuilderParams params, List<ContextMenuButtonItem> items) {
+    final PdfTextSelectionDelegate sel = params.textSelectionDelegate;
+    if (!params.isTextSelectionEnabled || !sel.hasSelectedText) {
+      return;
+    }
+    Future<void> annotate({required bool asNote}) async {
+      final List<SelectedPassage> passages = _passagesOf(await sel.getSelectedTextRanges());
+      params.dismissContextMenu();
+      await sel.clearTextSelection();
+      if (passages.isNotEmpty) {
+        _c.onAnnotateSelection(passages, asNote: asNote);
+      }
+    }
+
+    items
+      ..add(ContextMenuButtonItem(label: 'Subrayar', onPressed: () => unawaited(annotate(asNote: false))))
+      ..add(ContextMenuButtonItem(label: 'Nota', onPressed: () => unawaited(annotate(asNote: true))));
   }
 
   @override
@@ -347,6 +383,7 @@ class _PdfEngineViewState extends State<PdfEngineView> implements ReaderEngineDe
         textSelectionParams: PdfTextSelectionParams(
           onTextSelectionChange: (PdfTextSelection s) => _selection = s,
         ),
+        customizeContextMenuItems: _addAnnotateItems,
         pagePaintCallbacks: <PdfViewerPagePaintCallback>[_paintHighlights],
         pageDropShadow: const BoxShadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 3)),
         onGeneralTap: (BuildContext ctx, PdfViewerController c, PdfViewerGeneralTapHandlerDetails d) {

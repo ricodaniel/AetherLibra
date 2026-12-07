@@ -147,6 +147,50 @@ abstract final class LibraryActions {
     unawaited(ref.read(zipLoaderProvider).evict(b.fileHash));
   }
 
+  /// Edición manual de título y autor.
+  static Future<void> editDetails(BuildContext context, WidgetRef ref, BookEntity b) async {
+    final TextEditingController title = TextEditingController(text: b.title);
+    final TextEditingController author = TextEditingController(text: b.author);
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Editar título y autor'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                controller: title,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Título'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: author,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Autor (opcional)'),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    final String newTitle = title.text.trim();
+    final String newAuthor = author.text.trim();
+    title.dispose();
+    author.dispose();
+    if (ok != true || newTitle.isEmpty) {
+      return;
+    }
+    await ref.read(libraryRepositoryProvider).updateMetadata(b.id, title: newTitle, author: newAuthor);
+  }
+
   static Future<void> manageCollections(BuildContext context, WidgetRef ref, BookEntity b) async {
     await showModalBottomSheet<void>(
       context: context,

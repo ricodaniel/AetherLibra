@@ -1,9 +1,20 @@
 /// Constantes del protocolo local AetherSync.
 abstract final class NetworkConstants {
-  static const int syncPort = 8765;
+  /// Puerto preferente del servidor. No se usa 8765: es el puerto por defecto
+  /// de muchos servidores WebSocket y, si otro programa lo ocupa, el celular
+  /// acaba hablando con ese programa en lugar de con AetherLibra.
+  static const int syncPort = 47615;
+
+  /// Puertos de reserva consecutivos si el preferente está ocupado.
+  static const int syncPortCount = 10;
+
+  static Iterable<int> get syncPorts => Iterable<int>.generate(syncPortCount, (int i) => syncPort + i);
+
+  static bool isSyncPort(int port) => port >= syncPort && port < syncPort + syncPortCount;
+
   static const String apiPrefix = '/api/v1';
   static const String protocolVersion = '1.2.0';
-  static const String appVersion = '1.1.1';
+  static const String appVersion = '1.1.4';
 
   static const String tokenHeader = 'x-aether-token';
   static const String fileNameHeader = 'x-aether-file-name';

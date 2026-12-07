@@ -14,48 +14,60 @@ import '../data/aether_http_server.dart';
 import '../data/aether_sync_client.dart';
 import '../data/live_sync_engine.dart';
 import '../data/qr_pairing_service.dart';
+import '../data/windows_firewall.dart';
 
 final class ServerState {
   const ServerState({
     this.running = false,
     this.starting = false,
     this.ip,
+    this.port = NetworkConstants.syncPort,
     this.token,
     this.events = const <SyncServerEvent>[],
     this.liveClients = const <String, DateTime>{},
+    this.firewallOk = true,
     this.error,
   });
 
   final bool running;
   final bool starting;
   final String? ip;
+
+  /// Puerto realmente en uso (el QR lo lleva, así el celular siempre acierta).
+  final int port;
   final String? token;
   final List<SyncServerEvent> events;
 
   /// Celulares sincronizando en vivo → último contacto.
   final Map<String, DateTime> liveClients;
+
+  /// `false` en Windows si falta la regla de entrada del Firewall.
+  final bool firewallOk;
   final String? error;
 
-  PairingInfo? pairing(String name) => (ip == null || token == null)
-      ? null
-      : PairingInfo(host: ip!, port: NetworkConstants.syncPort, token: token!, name: name);
+  PairingInfo? pairing(String name) =>
+      (ip == null || token == null) ? null : PairingInfo(host: ip!, port: port, token: token!, name: name);
 
   ServerState copyWith({
     bool? running,
     bool? starting,
     String? ip,
+    int? port,
     String? token,
     List<SyncServerEvent>? events,
     Map<String, DateTime>? liveClients,
+    bool? firewallOk,
     String? error,
   }) =>
       ServerState(
         running: running ?? this.running,
         starting: starting ?? this.starting,
         ip: ip ?? this.ip,
+        port: port ?? this.port,
         token: token ?? this.token,
         events: events ?? this.events,
         liveClients: liveClients ?? this.liveClients,
+        firewallOk: firewallOk ?? this.firewallOk,
         error: error,
       );
 }
@@ -106,17 +118,20 @@ final class SyncServerController extends Notifier<ServerState> {
     try {
       final String? ip = await ref.read(pairingServiceProvider).localIp();
       final String token = await _persistentToken();
-      final AetherHttpServer server = AetherHttpServer(service: ref.read(syncServiceProvider), token: token);
-      _sub = server.events.listen((SyncServerEvent e) {
-        final List<SyncServerEvent> next = <SyncServerEvent>[e, ...state.events];
-        state = state.copyWith(events: next.length > 60 ? next.sublist(0, 60) : next);
-      });
-      await server.start();
+      final AetherHttpServer server = await _bindVerified(token, ip);
       _server = server;
+      _sub = server.events.listen(_addEvent);
       if (remember) {
         await ref.read(settingsProvider).set(SettingsStore.serverAutostartKey, '1');
       }
-      state = ServerState(running: true, ip: ip ?? '127.0.0.1', token: token, events: state.events);
+      state = ServerState(
+        running: true,
+        ip: ip ?? '127.0.0.1',
+        port: server.port,
+        token: token,
+        events: state.events,
+        firewallOk: await WindowsFirewall.hasRule(),
+      );
       _clientsTimer?.cancel();
       _clientsTimer = Timer.periodic(const Duration(seconds: 2), (_) {
         final AetherHttpServer? s = _server;
@@ -125,8 +140,59 @@ final class SyncServerController extends Notifier<ServerState> {
         }
       });
     } on Object catch (e) {
-      state = ServerState(error: 'No se pudo iniciar el servidor: $e', events: state.events);
+      state = ServerState(error: e is Failure ? e.message : 'No se pudo iniciar el servidor: $e', events: state.events);
     }
+  }
+
+  void _addEvent(SyncServerEvent e) {
+    final List<SyncServerEvent> next = <SyncServerEvent>[e, ...state.events];
+    state = state.copyWith(events: next.length > 60 ? next.sublist(0, 60) : next);
+  }
+
+  /// Enlaza el servidor en el primer puerto libre **y propio**: tras el
+  /// `bind` se comprueba por la IP de la LAN que responde AetherLibra y no
+  /// otro programa. El puerto elegido se recuerda para que el celular ya
+  /// emparejado lo siga encontrando tras reiniciar el PC.
+  Future<AetherHttpServer> _bindVerified(String token, String? ip) async {
+    final SettingsStore settings = ref.read(settingsProvider);
+    final int? saved = int.tryParse(await settings.get(SettingsStore.serverPortKey) ?? '');
+    final List<int> ports = <int>[
+      if (saved != null && NetworkConstants.isSyncPort(saved)) saved,
+      for (final int p in NetworkConstants.syncPorts)
+        if (p != saved) p,
+    ];
+    for (final int port in ports) {
+      final AetherHttpServer server =
+          AetherHttpServer(service: ref.read(syncServiceProvider), token: token, port: port);
+      try {
+        await server.start();
+      } on SocketException {
+        await server.dispose();
+        _addEvent(SyncServerEvent('Puerto $port ocupado; probando el siguiente', isError: true));
+        continue;
+      }
+      if (ip != null && await server.answersOn(ip) == false) {
+        await server.dispose();
+        _addEvent(SyncServerEvent('Otro programa responde en $ip:$port; probando el siguiente', isError: true));
+        continue;
+      }
+      if (saved != port) {
+        await settings.set(SettingsStore.serverPortKey, '$port');
+      }
+      _addEvent(SyncServerEvent('Servidor AetherSync activo en ${ip ?? 'localhost'}:$port'));
+      return server;
+    }
+    throw const SyncFailure('Todos los puertos de AetherSync están ocupados por otros programas. '
+        'Cierra el programa que los usa e inténtalo de nuevo.');
+  }
+
+  /// Crea la regla del Firewall de Windows (pide permiso de administrador).
+  Future<void> allowFirewall() async {
+    final bool ok = await WindowsFirewall.allow();
+    _addEvent(ok
+        ? SyncServerEvent('Firewall de Windows: acceso permitido en la red local')
+        : SyncServerEvent('No se creó la regla del Firewall (permiso cancelado)', isError: true));
+    state = state.copyWith(firewallOk: ok || await WindowsFirewall.hasRule());
   }
 
   Future<void> stop() async {

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/misc.dart';
 
 import '../../features/analytics_export/data/analytics_service.dart';
 import '../../features/library/data/book_import_service.dart';
+import '../../features/library/data/book_title_service.dart';
 import '../../features/library/data/cover_service.dart';
 import '../../features/library/data/folder_watcher.dart';
 import '../../features/library/data/sqlite_library_repository.dart';
@@ -43,10 +44,17 @@ final Provider<ProgressRepository> progressRepositoryProvider =
 final Provider<ZipContainerLoader> zipLoaderProvider =
     Provider<ZipContainerLoader>((Ref ref) => ZipContainerLoader(ref.watch(appEnvironmentProvider)));
 
+final Provider<BookTitleService> titleServiceProvider = Provider<BookTitleService>((Ref ref) => BookTitleService(
+      ref.watch(appEnvironmentProvider),
+      ref.watch(libraryRepositoryProvider),
+      ref.watch(zipLoaderProvider),
+    ));
+
 final Provider<CoverService> coverServiceProvider = Provider<CoverService>((Ref ref) => CoverService(
       ref.watch(appEnvironmentProvider),
       ref.watch(libraryRepositoryProvider),
       ref.watch(zipLoaderProvider),
+      ref.watch(titleServiceProvider),
     ));
 
 final Provider<BookImportService> importServiceProvider = Provider<BookImportService>((Ref ref) =>

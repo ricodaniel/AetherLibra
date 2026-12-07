@@ -12,6 +12,7 @@ import '../../../core/isolates/hash_worker.dart';
 import '../../../core/utils/path_sanitizer.dart';
 import '../domain/book_entity.dart';
 import '../domain/library_repository.dart';
+import '../domain/title_cleaner.dart';
 import 'cover_service.dart';
 
 /// Resultado agregado de una importación.
@@ -241,9 +242,5 @@ final class BookImportService {
     );
   }
 
-  static String _titleFromName(String path) {
-    final String stem = p.basenameWithoutExtension(path.replaceAll('\\', '/'));
-    final String spaced = stem.replaceAll(RegExp(r'[_]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-    return spaced.isEmpty ? 'Sin título' : spaced;
-  }
+  static String _titleFromName(String path) => TitleCleaner.fromFileName(path);
 }

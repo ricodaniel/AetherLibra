@@ -5,7 +5,7 @@ Lector documental 100 % offline para **Windows** y **Android** con sincronizaci�
 - Formatos: PDF (pdfrx/PDFium), EPUB, TXT, Markdown, CBZ y PDF/EPUB/TXT/MD dentro de ZIP.
 - *Zero-Loss Resume*: página, desplazamiento vertical y zoom exactos (debounce 150 ms + volcado en `paused`/`inactive`/cierre de ventana).
 - Subrayado multicolor, notas, marcadores, TTS offline, Pomodoro, exportación `.xlsx` (4 pestañas) y `.md`.
-- AetherSync: servidor Shelf en el puerto `8765`, emparejamiento por QR, código efímero, transferencia por streaming verificada con SHA-256 y fusión Last-Write-Wins determinista.
+- AetherSync: servidor Shelf en el puerto `47615` (con reserva hasta `47624` si está ocupado), emparejamiento por QR, código efímero, transferencia por streaming verificada con SHA-256 y fusión Last-Write-Wins determinista.
 
 ## Arquitectura
 

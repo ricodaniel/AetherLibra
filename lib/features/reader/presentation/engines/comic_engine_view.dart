@@ -144,7 +144,7 @@ class _ComicEngineViewState extends State<ComicEngineView> implements ReaderEngi
   Future<String> pageText(int page) async => '';
 
   @override
-  Future<String?> selectedText() async => null;
+  Future<List<SelectedPassage>> selectedPassages() async => const <SelectedPassage>[];
 
   @override
   String pageLabel(int page) => 'Pág. ${page + 1}';

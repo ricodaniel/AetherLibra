@@ -136,6 +136,34 @@ class _ServerCard extends ConsumerWidget {
             const SizedBox(height: 10),
             Text(s.error!, style: const TextStyle(color: AetherColors.danger)),
           ],
+          if (s.running && !s.firewallOk) ...<Widget>[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AetherColors.amber.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(AetherMetrics.radiusM),
+                border: Border.all(color: AetherColors.amber.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.shield_outlined, color: AetherColors.amber),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'El Firewall de Windows puede bloquear al celular. Permite AetherSync en la red local.',
+                      style: TextStyle(color: AetherColors.textSecondary, height: 1.35),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    onPressed: () => ref.read(syncServerProvider.notifier).allowFirewall(),
+                    child: const Text('Permitir'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (s.running && pairing != null) ...<Widget>[
             const SizedBox(height: 18),
             Wrap(
@@ -159,7 +187,7 @@ class _ServerCard extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     const Text('DIRECCIÓN', style: TextStyle(fontSize: 11, letterSpacing: 1.4, color: AetherColors.textMuted)),
-                    SelectableText('${pairing.host}:${NetworkConstants.syncPort}',
+                    SelectableText('${pairing.host}:${pairing.port}',
                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 12),
                     const Text('CÓDIGO', style: TextStyle(fontSize: 11, letterSpacing: 1.4, color: AetherColors.textMuted)),
@@ -522,7 +550,8 @@ class _HowItWorks extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(
-                'Si Windows pregunta por el Firewall al activar el servidor, permite el acceso en redes privadas.',
+                'Si Windows pregunta por el Firewall al activar el servidor, marca también "Redes públicas": '
+                'muchas redes de casa están configuradas como públicas.',
                 style: TextStyle(fontSize: 12, color: AetherColors.amber),
               ),
             ),

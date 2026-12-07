@@ -3,6 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/aether_theme.dart';
 import '../domain/reader_entities.dart';
 
+/// Fragmento seleccionado con la página (base 0) donde realmente está. Una
+/// selección que cruza páginas en un PDF produce un fragmento por página.
+typedef SelectedPassage = ({int page, String text});
+
 /// Contrato que implementa cada motor de render (PDF, reflowable, cómic).
 abstract interface class ReaderEngineDelegate {
   int get pageCount;
@@ -19,8 +23,8 @@ abstract interface class ReaderEngineDelegate {
   /// Texto plano de una página (TTS / búsqueda).
   Future<String> pageText(int page);
 
-  /// Texto actualmente seleccionado por el usuario, si lo hay.
-  Future<String?> selectedText();
+  /// Selección actual del usuario, por página (vacía si no hay).
+  Future<List<SelectedPassage>> selectedPassages();
 
   String pageLabel(int page);
   Widget buildThumbnail(BuildContext context, int page, double width);
@@ -55,7 +59,8 @@ final class ReaderEngineHandle extends ChangeNotifier {
   Future<void> zoomOut() async => _delegate?.zoomOut();
   Future<void> resetZoom() async => _delegate?.resetZoom();
   Future<String> pageText(int p) async => await _delegate?.pageText(p) ?? '';
-  Future<String?> selectedText() async => _delegate?.selectedText();
+  Future<List<SelectedPassage>> selectedPassages() async =>
+      await _delegate?.selectedPassages() ?? const <SelectedPassage>[];
   String pageLabel(int p) => _delegate?.pageLabel(p) ?? 'Pág. ${p + 1}';
 }
 
@@ -85,5 +90,5 @@ final class ReaderEngineConfig {
   final List<AnnotationEntity> annotations;
 
   /// Solicitud de subrayado/nota desde el menú contextual del motor.
-  final void Function(String text, {required bool asNote}) onAnnotateSelection;
+  final void Function(List<SelectedPassage> passages, {required bool asNote}) onAnnotateSelection;
 }

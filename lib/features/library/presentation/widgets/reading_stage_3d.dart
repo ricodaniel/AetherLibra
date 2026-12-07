@@ -202,6 +202,9 @@ class _FocusedInfo extends ConsumerWidget {
     final String pages = book.totalPages > 0 ? 'Pág. ${book.currentPage + 1} / ${book.totalPages}' : 'Preparando…';
     final String time = book.totalPages > 0 ? ' • ${Formatters.duration(left, approx: true)} restantes' : '';
     final TextTheme t = Theme.of(context).textTheme;
+    // En el celular el título usa un tamaño contenido: con 22 pt ocupaba
+    // casi dos líneas completas y desplazaba el botón "Continuar".
+    final bool phone = MediaQuery.sizeOf(context).shortestSide < 600;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
@@ -216,7 +219,14 @@ class _FocusedInfo extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.titleLarge),
+                    Text(
+                      book.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: phone
+                          ? t.titleMedium?.copyWith(fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.2)
+                          : t.titleLarge,
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       book.author.isEmpty ? book.formatLabel : '${book.author} · ${book.formatLabel}',
